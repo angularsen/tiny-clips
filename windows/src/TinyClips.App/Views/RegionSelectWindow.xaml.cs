@@ -295,6 +295,9 @@ public sealed partial class RegionSelectWindow : Window
 
     private void OnClosed(object sender, WindowEventArgs args)
     {
+        RootGrid.Loaded -= OnRootGridLoaded;
+        Activated -= OnActivated;
+        Closed -= OnClosed;
         if (_closedByController || _completed)
         {
             return;
