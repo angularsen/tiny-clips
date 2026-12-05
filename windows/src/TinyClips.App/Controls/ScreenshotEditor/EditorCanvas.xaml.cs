@@ -296,6 +296,8 @@ public sealed partial class EditorCanvas : UserControl
                 1 => $"Tip {tips[0]}.",
                 _ => $"{tips.Length} arrows, tips {string.Join("; ", tips)}.",
             };
+            if (ReferenceEquals(ann, _selectedTipAnnotation) && _selectedTipIndex >= 0 && _selectedTipIndex < tips.Length)
+                tipText += $" Arrow {_selectedTipIndex + 1} of {tips.Length} selected, tip {tips[_selectedTipIndex]}.";
             name = $"{shape}: {ann.Text}. Body {ann.Bounds.X:0}, {ann.Bounds.Y:0}, width {ann.Bounds.Width:0}. {tipText}";
         }
         if (ann is { Tool: EditTool.Magnify })
@@ -2044,6 +2046,24 @@ public sealed partial class EditorCanvas : UserControl
         PositionHandle(CalloutArrowDropZone, center);
     }
 
+    /// <summary>The keyboard's + grip: adds a ready-made arrow pointing away from the others
+    /// and selects it, as one undo step.</summary>
+    private void AddDefaultCalloutArrow(Annotation callout)
+    {
+        var add = CalloutAddArrowPoint(callout);
+        _controller.BeginAnnotationEdit();
+        var index = _controller.AddCalloutTip(callout, new Point(add.X, add.Y));
+        if (index >= 0 && !_controller.PlaceDefaultCalloutTip(callout, index))
+        {
+            _controller.RemoveCalloutTip(callout, index);
+            index = -1;
+        }
+        _controller.EndAnnotationEdit();
+        if (index >= 0) SelectCalloutTip(callout, index);
+        PositionMarquee(callout);
+        UpdateCanvasAccessibleName(callout);
+    }
+
     private void SelectCalloutTip(Annotation callout, int index)
     {
         _selectedTipAnnotation = callout;
@@ -2358,6 +2378,24 @@ public sealed partial class EditorCanvas : UserControl
             return true;
         }
         if (ann.Tool == EditTool.Text) return false;
+        if (ann.Tool == EditTool.Callout && alt && key == Windows.System.VirtualKey.Insert)
+        {
+            AddDefaultCalloutArrow(ann);
+            return true;
+        }
+        if (ann.Tool == EditTool.Callout && alt && key is Windows.System.VirtualKey.PageUp or Windows.System.VirtualKey.PageDown)
+        {
+            // Picks the arrow that Alt plus arrows moves and Delete removes.
+            if (ann.Points.Count == 0) return true;
+            var current = ReferenceEquals(ann, _selectedTipAnnotation) ? _selectedTipIndex : -1;
+            var step = key == Windows.System.VirtualKey.PageDown ? 1 : -1;
+            SelectCalloutTip(ann, current < 0
+                ? (step > 0 ? 0 : ann.Points.Count - 1)
+                : (current + step + ann.Points.Count) % ann.Points.Count);
+            PositionMarquee(ann);
+            UpdateCanvasAccessibleName(ann);
+            return true;
+        }
         var dx = key == Windows.System.VirtualKey.Left ? -1 : key == Windows.System.VirtualKey.Right ? 1 : 0;
         var dy = key == Windows.System.VirtualKey.Up ? -1 : key == Windows.System.VirtualKey.Down ? 1 : 0;
         if (dx == 0 && dy == 0) return false;
