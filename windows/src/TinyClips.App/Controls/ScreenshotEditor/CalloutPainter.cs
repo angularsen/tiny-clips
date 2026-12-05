@@ -12,26 +12,12 @@ internal static class CalloutPainter
 {
     public static void Draw(CanvasDrawingSession ds, AnnotationSnapshot a)
     {
-        static Vector2 V(PointD p) => new((float)p.X, (float)p.Y);
         var b = new RectD(a.Bounds.X, a.Bounds.Y, a.Bounds.Width, a.Bounds.Height);
         var tips = a.Points.Select(p => new PointD(p.X, p.Y)).ToArray();
-        using var builder = new CanvasPathBuilder(ds);
-        builder.SetFilledRegionDetermination(CanvasFilledRegionDetermination.Winding);
-        foreach (var contour in CalloutGeometry.Contours(b, tips, a.TextBoxStyle.CornerRadius, a.PointerWidth, a.CalloutShape))
-        {
-            builder.BeginFigure(V(contour.Start));
-            foreach (var segment in contour.Segments)
-            {
-                if (segment.Arc is { } arc)
-                    builder.AddArc(V(segment.End), (float)arc.RadiusX, (float)arc.RadiusY, 0,
-                        CanvasSweepDirection.Clockwise, CanvasArcSize.Small);
-                else if (segment.Control is { } control)
-                    builder.AddQuadraticBezier(V(control), V(segment.End));
-                else builder.AddLine(V(segment.End));
-            }
-            builder.EndFigure(CanvasFigureLoop.Closed);
-        }
-        using var geometry = CanvasGeometry.CreatePath(builder);
+        var radius = a.TextBoxStyle.CornerRadius;
+        using var geometry = CalloutWin2DGeometry.Create(ds,
+            CalloutGeometry.Contours(b, tips, radius, a.PointerWidth, a.CalloutShape),
+            CalloutWin2DGeometry.NeedsOutline(b, tips, radius, a.PointerWidth, a.CalloutShape));
         ds.FillGeometry(geometry, a.TextBoxStyle.BackgroundColor);
         if (a.TextBoxStyle.BorderWidth > 0 && a.TextBoxStyle.BorderColor.A > 0)
         {
