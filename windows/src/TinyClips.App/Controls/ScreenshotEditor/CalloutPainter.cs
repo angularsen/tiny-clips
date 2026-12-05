@@ -14,10 +14,10 @@ internal static class CalloutPainter
     {
         static Vector2 V(PointD p) => new((float)p.X, (float)p.Y);
         var b = new RectD(a.Bounds.X, a.Bounds.Y, a.Bounds.Width, a.Bounds.Height);
-        var tip = a.Points.Length == 1 ? new PointD(a.Points[0].X, a.Points[0].Y) : b.Center;
+        var tips = a.Points.Select(p => new PointD(p.X, p.Y)).ToArray();
         using var builder = new CanvasPathBuilder(ds);
         builder.SetFilledRegionDetermination(CanvasFilledRegionDetermination.Winding);
-        foreach (var contour in CalloutGeometry.Contours(b, tip, a.TextBoxStyle.CornerRadius, a.PointerWidth, a.CalloutShape))
+        foreach (var contour in CalloutGeometry.Contours(b, tips, a.TextBoxStyle.CornerRadius, a.PointerWidth, a.CalloutShape))
         {
             builder.BeginFigure(V(contour.Start));
             foreach (var segment in contour.Segments)

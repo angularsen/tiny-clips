@@ -60,7 +60,7 @@ public sealed class CalloutTextLayoutTests
         Assert.InRange(ink[^1] / w - ink[0] / w, a.FontSize / 2, a.FontSize);
 
         var tip = a.Points[0];
-        var dots = CalloutGeometry.Contours(b, new(tip.X, tip.Y), a.TextBoxStyle.CornerRadius, a.PointerWidth, CalloutShape.Thought)
+        var dots = CalloutGeometry.Contours(b, new PointD(tip.X, tip.Y), a.TextBoxStyle.CornerRadius, a.PointerWidth, CalloutShape.Thought)
             .Skip(1).Select(c => c.Segments[0].Arc!.Value).ToArray();
         Assert.Equal(3, dots.Length);
         foreach (var dot in dots)

@@ -109,8 +109,8 @@ public static class AnnotationOverflowMath
                 {
                     return Rotated(Grow(body, ann.TextBoxStyle.BorderWidth / 2), ann.Rotation);
                 }
-                var tip = ToPoint(ann.Points[0]);
-                return CalloutGeometry.VisualBounds(body, tip, ann.TextBoxStyle.CornerRadius, ann.PointerWidth,
+                var tips = ann.Points.Select(ToPoint).ToArray();
+                return CalloutGeometry.VisualBounds(body, tips, ann.TextBoxStyle.CornerRadius, ann.PointerWidth,
                     ann.Rotation, ann.TextBoxStyle.BorderWidth, ann.CalloutShape);
             }
             case EditTool.Emoji:

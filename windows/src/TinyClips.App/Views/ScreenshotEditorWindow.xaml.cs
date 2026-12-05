@@ -638,7 +638,8 @@ public sealed partial class ScreenshotEditorWindow : Window
 
         if (e.Key is Windows.System.VirtualKey.Delete or Windows.System.VirtualKey.Back && _controller.SelectedAnnotation is not null)
         {
-            OnDeleteSelected(this, new RoutedEventArgs());
+            // A selected callout arrow is deleted on its own; the callout stays.
+            if (!Canvas.TryDeleteSelectedCalloutArrow()) OnDeleteSelected(this, new RoutedEventArgs());
             e.Handled = true;
             return;
         }

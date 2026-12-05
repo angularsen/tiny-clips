@@ -1843,22 +1843,96 @@ internal sealed class EditorController : IDisposable
         RefreshAnnotationOverflow();
     }
 
-    public void MoveCalloutTip(Annotation ann, Point point)
+    /// <summary>Moves one pointer tip to an image-pixel point; the body stays where it is.</summary>
+    public void MoveCalloutTip(Annotation ann, int index, Point point)
     {
-        if (_bitmap is null || ann.Points.Count != 1) return;
+        if (_bitmap is null || ann.Tool != EditTool.Callout || index < 0 || index >= ann.Points.Count) return;
         var half = ann.TextBoxStyle.BorderWidth / 2;
         var limits = AnnotationPixelLimits(ann.Tool);
         var world = new PointD(Math.Clamp(point.X, limits.Left + half, Math.Max(limits.Left + half, limits.Right - half)),
             Math.Clamp(point.Y, limits.Top + half, Math.Max(limits.Top + half, limits.Bottom - half)));
         var local = RotatableAnnotationGeometry.Rotate(world, ToRectD(ann.Bounds).Center, -ann.Rotation);
-        var previous = ann.Points[0];
-        ann.Points[0] = new Vector2((float)local.X, (float)local.Y);
+        var previous = ann.Points[index];
+        ann.Points[index] = new Vector2((float)local.X, (float)local.Y);
         if (!CalloutFits(ann))
         {
-            ann.Points[0] = previous;
+            ann.Points[index] = previous;
             CalloutLayoutError?.Invoke(this, ExpandCanvasForAnnotations
                 ? "The callout outline would extend too far beyond the image."
                 : "The callout outline would extend beyond the image.");
+            return;
+        }
+        MarkDirty();
+        AnnotationVisualInvalidated?.Invoke(this, ann);
+    }
+
+    /// <summary>World (rotated, image-pixel) position of one callout tip.</summary>
+    public static PointD CalloutTipWorld(Annotation ann, int index)
+    {
+        var tip = ann.Points[index];
+        return RotatableAnnotationGeometry.Rotate(new PointD(tip.X, tip.Y), ToRectD(ann.Bounds).Center, ann.Rotation);
+    }
+
+    /// <summary>Adds a pointer tip at an image-pixel point (usually on the body edge, where it is
+    /// still hidden until dragged out). Returns its index, or -1 when it could not be added.</summary>
+    public int AddCalloutTip(Annotation ann, Point point)
+    {
+        if (_bitmap is null || ann.Tool != EditTool.Callout) return -1;
+        var local = RotatableAnnotationGeometry.Rotate(new PointD(point.X, point.Y), ToRectD(ann.Bounds).Center, -ann.Rotation);
+        ann.Points.Add(new Vector2((float)local.X, (float)local.Y));
+        if (!CalloutFits(ann))
+        {
+            ann.Points.RemoveAt(ann.Points.Count - 1);
+            return -1;
+        }
+        MarkDirty();
+        AnnotationVisualInvalidated?.Invoke(this, ann);
+        return ann.Points.Count - 1;
+    }
+
+    public void RemoveCalloutTip(Annotation ann, int index)
+    {
+        if (ann.Tool != EditTool.Callout || index < 0 || index >= ann.Points.Count) return;
+        ann.Points.RemoveAt(index);
+        MarkDirty();
+        AnnotationVisualInvalidated?.Invoke(this, ann);
+    }
+
+    /// <summary>True when the tip is outside the body, so it draws a pointer.</summary>
+    public static bool CalloutTipIsVisible(Annotation ann, int index)
+    {
+        var tip = ann.Points[index];
+        return CalloutGeometry.HasPointer(ToRectD(ann.Bounds), new PointD(tip.X, tip.Y),
+            ann.TextBoxStyle.CornerRadius, ann.PointerWidth, ann.CalloutShape);
+    }
+
+    /// <summary>Moves a callout body by an image-pixel offset while every tip keeps its place,
+    /// so pointers stretch or swing to follow the body.</summary>
+    public void MoveCalloutBodyBy(Annotation ann, double dx, double dy)
+    {
+        if (_bitmap is null || ann.Tool != EditTool.Callout) return;
+        var oldBody = ToRectD(ann.Bounds);
+        // Only the body has to stay inside the limits; the tips are not moving.
+        var visual = CalloutGeometry.VisualBounds(oldBody, Array.Empty<PointD>(), ann.TextBoxStyle.CornerRadius,
+            ann.PointerWidth, ann.Rotation, ann.TextBoxStyle.BorderWidth, ann.CalloutShape);
+        var limits = AnnotationPixelLimits(ann.Tool);
+        dx = Math.Clamp(dx, Math.Min(0, limits.Left - visual.Left), Math.Max(0, limits.Right - visual.Right));
+        dy = Math.Clamp(dy, Math.Min(0, limits.Top - visual.Top), Math.Max(0, limits.Bottom - visual.Bottom));
+        if (dx == 0 && dy == 0) return;
+        var newBody = oldBody with { X = oldBody.X + dx, Y = oldBody.Y + dy };
+        var before = ann.Points.ToArray();
+        for (var i = 0; i < ann.Points.Count; i++)
+        {
+            var rebased = CalloutGeometry.RebaseTip(new PointD(before[i].X, before[i].Y), oldBody, newBody, ann.Rotation);
+            ann.Points[i] = new Vector2((float)rebased.X, (float)rebased.Y);
+        }
+        var previousBounds = ann.Bounds;
+        ann.Bounds = new Rect(newBody.X, newBody.Y, newBody.Width, newBody.Height);
+        if (!CalloutFits(ann))
+        {
+            ann.Bounds = previousBounds;
+            ann.Points.Clear();
+            ann.Points.AddRange(before);
             return;
         }
         MarkDirty();
@@ -1875,8 +1949,8 @@ internal sealed class EditorController : IDisposable
 
     public void MoveAnnotationBy(Annotation ann, double dx, double dy)
     {
-        if (_bitmap is not null && (ann.Tool == EditTool.Callout ? ann.Points.Count == 1
-            : ExpandCanvasForAnnotations && ann.Tool.CanOverflowImage()))
+        if (_bitmap is not null && (ann.Tool == EditTool.Callout
+            || ExpandCanvasForAnnotations && ann.Tool.CanOverflowImage()))
         {
             // Callouts always stay inside their limit; other vector annotations stay within the
             // area the canvas can grow into, so the export never cuts them off.
@@ -3327,14 +3401,14 @@ internal sealed class EditorController : IDisposable
 
     private static RectD CalloutVisualBounds(ScreenshotAnnotation ann)
     {
-        var tip = ann.Points[0];
-        return CalloutGeometry.VisualBounds(ToRectD(ann.Bounds), new PointD(tip.X, tip.Y),
+        var tips = ann.Points.Select(p => new PointD(p.X, p.Y)).ToArray();
+        return CalloutGeometry.VisualBounds(ToRectD(ann.Bounds), tips,
             ann.TextBoxStyle.CornerRadius, ann.PointerWidth, ann.Rotation, ann.TextBoxStyle.BorderWidth, ann.CalloutShape);
     }
 
     private bool CalloutFits(ScreenshotAnnotation ann)
     {
-        if (_bitmap is null || ann.Points.Count != 1) return false;
+        if (_bitmap is null) return false;
         var visual = CalloutVisualBounds(ann);
         var limits = AnnotationPixelLimits(ann.Tool);
         const double tolerance = 0.001;
