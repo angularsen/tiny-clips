@@ -290,19 +290,15 @@ public static class CalloutGeometry
         void Corner(PointD control, PointD end) => segments.Add(new(end, control));
         void Edge(CalloutEdge edge, PointD end)
         {
-            // Pointers on one edge are walked clockwise. Where two bases overlap, the later one
-            // starts where the earlier one ends, so the outline never doubles back on itself.
-            var cursor = double.NegativeInfinity;
+            // Pointers on one edge are walked clockwise. Overlapping pointers make the contour
+            // cross itself; that still fills correctly with the nonzero rule, and renderers merge
+            // it into one outline (see the Windows CalloutWin2DGeometry) so no border runs inside.
             foreach (var (a, tip) in attachments.Where(x => x.Attachment.Edge == edge)
                          .OrderBy(x => Along(edge, x.Attachment.First)))
             {
-                var first = a.First;
-                if (Along(edge, first) < cursor) first = AtAlong(edge, first, cursor);
-                if (Along(edge, first) > Along(edge, a.Second)) first = a.Second;
-                Line(first);
+                Line(a.First);
                 Line(tip);
                 Line(a.Second);
-                cursor = Along(edge, a.Second);
             }
             Line(end);
         }
@@ -329,14 +325,6 @@ public static class CalloutGeometry
         CalloutEdge.Right => p.Y,
         CalloutEdge.Bottom => -p.X,
         _ => -p.Y,
-    };
-
-    private static PointD AtAlong(CalloutEdge edge, PointD p, double along) => edge switch
-    {
-        CalloutEdge.Top => p with { X = along },
-        CalloutEdge.Right => p with { Y = along },
-        CalloutEdge.Bottom => p with { X = -along },
-        _ => p with { Y = -along },
     };
 
     /// <summary>

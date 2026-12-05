@@ -943,6 +943,7 @@ internal sealed class EditorController : IDisposable
         TextUnderline = text.Underline;
         TextStrikethrough = text.Strikethrough;
         TextBoxStyleDefault = text.Style;
+        if (text.Shape.HasValue) RememberCalloutPreset(text.Style.Preset);
         TextDefaultsChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -953,6 +954,13 @@ internal sealed class EditorController : IDisposable
         TextShapeDefault = shape;
         TextBoxStyleDefault = style;
         TextColorDefault = color;
+        if (shape.HasValue && style.Preset != TextBoxPreset.Custom)
+        {
+            // Hand-edited colors or metrics stay; otherwise use the remembered chip.
+            var resolved = TextBoxStyle.Resolve(_calloutPreset, StrokeColor, TextFontSize);
+            TextBoxStyleDefault = resolved.Style with { Overrides = TextStyleOverrides.All };
+            TextColorDefault = resolved.TextColor;
+        }
     }
 
     public void SetTextShape(CalloutShape? shape)
@@ -990,6 +998,7 @@ internal sealed class EditorController : IDisposable
             ann.TextBoxStyle = resolved.Style with { Overrides = TextStyleOverrides.All };
             ann.Color = resolved.TextColor;
             if (!TryReflowAfterStyleChange(ann, before)) return;
+            if (ann.Tool == EditTool.Callout) RememberCalloutPreset(preset);
             MarkDirty();
             AnnotationVisualInvalidated?.Invoke(this, ann);
             return;
@@ -1001,6 +1010,7 @@ internal sealed class EditorController : IDisposable
         }
 
         var defaults = TextBoxStyle.Resolve(preset, StrokeColor, TextFontSize);
+        if (TextShapeDefault.HasValue) RememberCalloutPreset(preset);
         TextBoxStyleDefault = defaults.Style with { Overrides = TextStyleOverrides.All };
         TextColorDefault = defaults.TextColor;
         TextDefaultsChanged?.Invoke(this, EventArgs.Empty);
@@ -1773,7 +1783,16 @@ internal sealed class EditorController : IDisposable
     }
 
     /// <summary>Placeholder text shown while a callout is dragged out, before its text is typed.</summary>
-    public const string CalloutDraftText = "Text";
+    public const string CalloutDraftText = "Text goes here...";
+
+    // The style chip last chosen for a callout. New callouts of every shape start with it; until
+    // one is chosen they start with the first chip.
+    private TextBoxPreset _calloutPreset = TextBoxPreset.Solid;
+
+    private void RememberCalloutPreset(TextBoxPreset preset)
+    {
+        if (preset is not (TextBoxPreset.Plain or TextBoxPreset.Custom)) _calloutPreset = preset;
+    }
 
     // Set when the draft was placed by a plain click, so the final text is laid out the same way.
     private Point? _calloutDraftClickPoint;
@@ -1786,6 +1805,8 @@ internal sealed class EditorController : IDisposable
         if (_bitmap is null || TextShapeDefault is not { } shape) return null;
         CancelActiveAnnotation();
         _calloutDraftClickPoint = null;
+        // Pick up a style chosen on another callout since the tool was selected.
+        SetTextShapeDefault(shape);
         var ann = new Annotation
         {
             Tool = EditTool.Callout,

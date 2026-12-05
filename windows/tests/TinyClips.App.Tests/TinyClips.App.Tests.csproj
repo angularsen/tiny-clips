@@ -105,6 +105,7 @@
                       LogicalName="ScreenshotEditorMarkup.TextAppearancePicker.xaml" />
     <Compile Include="..\..\src\TinyClips.App\Controls\ScreenshotEditor\CalloutTextMetrics.cs" Link="ScreenshotEditor\CalloutTextMetrics.cs" />
     <Compile Include="..\..\src\TinyClips.App\Controls\ScreenshotEditor\CalloutPainter.cs" Link="ScreenshotEditor\CalloutPainter.cs" />
+    <Compile Include="..\..\src\TinyClips.App\Controls\ScreenshotEditor\CalloutWin2DGeometry.cs" Link="ScreenshotEditor\CalloutWin2DGeometry.cs" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Services\Automation\AppAutomationCommandHandler.Capture.cs"
                       LogicalName="ScreenshotEditorMarkup.AutomationCapture.cs" />
     <Content Include="..\..\src\TinyClips.App\Views\ScreenshotEditorWindow.xaml"

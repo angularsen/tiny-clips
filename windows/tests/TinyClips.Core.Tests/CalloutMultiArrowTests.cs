@@ -21,14 +21,16 @@ public sealed class CalloutMultiArrowTests
     }
 
     [Fact]
-    public void TipsOnOneEdgeAreWalkedClockwiseAndOverlappingBasesDoNotFoldBack()
+    public void TipsOnOneEdgeAreWalkedClockwiseWithTheirFullBases()
     {
-        // Listed right-to-left on purpose; the bases overlap.
+        // Listed right-to-left on purpose; the bases overlap and both keep their full width.
         PointD[] tips = [new(110, -50), new(100, -50)];
         var path = CalloutGeometry.BuildPath(Body, tips, 6, 24);
         Assert.True(IndexOf(path, tips[1]) < IndexOf(path, tips[0]));
-        var topXs = path.Segments.Where(s => s.Control is null && s.End.Y == 0).Select(s => s.End.X).ToArray();
-        Assert.Equal(topXs.OrderBy(x => x), topXs);
+        Assert.Equal(new PointD(88, 0), path.Segments[IndexOf(path, tips[1]) - 1].End);
+        Assert.Equal(new PointD(98, 0), path.Segments[IndexOf(path, tips[0]) - 1].End);
+        // The overlap is still inside the shape for hit testing.
+        Assert.True(CalloutGeometry.Contains(Body, tips, 6, 24, CalloutShape.Rectangle, new PointD(105, -5), 0));
     }
 
     [Fact]
