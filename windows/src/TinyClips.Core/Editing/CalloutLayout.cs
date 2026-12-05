@@ -97,6 +97,47 @@ public static class CalloutLayout
         return true;
     }
 
+    /// <summary>Places a new automatic-width callout with its body centered on <paramref name="center"/>
+    /// and its tip exactly at <paramref name="tip"/>, as when a callout is dragged out from its tip.
+    /// The body is nudged to stay inside the fit area; the tip is clamped to it.</summary>
+    public static bool TryPlaceWithTip(ScreenshotAnnotation annotation, PointD center, PointD tip, int width, int height,
+        Func<ScreenshotAnnotation, double, CalloutMeasurement?> measure, double naturalWidth, RectD? fitBounds = null)
+    {
+        var area = FitArea(fitBounds, width, height);
+        var style = annotation.TextBoxStyle;
+        var before = annotation.CaptureSnapshot();
+        annotation.Rotation = 0;
+        annotation.PointerWidth = annotation.HasExplicitCalloutPointerWidth
+            ? annotation.PointerWidth : CalloutAppearance.InitialPointerWidth(annotation.FontSize);
+        annotation.IsCalloutAutoWidth = true;
+        var w = AutoWidth(annotation, width, naturalWidth, measure);
+        if (measure(annotation, w) is not { } measured)
+        {
+            annotation.RestoreSnapshot(before);
+            return false;
+        }
+        var body = new RectD(center.X - w / 2, center.Y - measured.Height / 2, w, measured.Height);
+        var envelope = CalloutGeometry.VisualBounds(body, Array.Empty<PointD>(), style.CornerRadius, 0, 0,
+            style.BorderWidth, annotation.CalloutShape);
+        if (envelope.Width > area.Width || envelope.Height > area.Height)
+        {
+            annotation.RestoreSnapshot(before);
+            return false;
+        }
+        body = body with
+        {
+            X = body.X + NudgeInside(envelope.Left, envelope.Right, area.Left, area.Right),
+            Y = body.Y + NudgeInside(envelope.Top, envelope.Bottom, area.Top, area.Bottom),
+        };
+        var half = style.BorderWidth / 2;
+        var clamped = new PointD(
+            Math.Clamp(tip.X, area.Left + half, Math.Max(area.Left + half, area.Right - half)),
+            Math.Clamp(tip.Y, area.Top + half, Math.Max(area.Top + half, area.Bottom - half)));
+        if (TryFit(annotation, body, [clamped], measured, area, allowMove: false)) return true;
+        annotation.RestoreSnapshot(before);
+        return false;
+    }
+
     /// <summary>Never replaces the annotation in its list. A failed conversion is a no-op;
     /// the editor commits one history entry only after success.</summary>
     public static bool TryChangeShape(ScreenshotAnnotation annotation, CalloutShape? shape, int width, int height,

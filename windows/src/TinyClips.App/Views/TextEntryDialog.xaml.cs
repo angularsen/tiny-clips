@@ -46,7 +46,7 @@ public sealed partial class TextEntryDialog : ContentDialog
         bool strikethrough,
         TextBoxStyle textBoxStyle,
         bool isEdit, CalloutShape? shape, double pointerWidth, bool hasExplicitPointerWidth, Color key, int imageWidth,
-        double? fixedWidth = null, double minimumHeight = 0)
+        double? fixedWidth = null, double minimumHeight = 0, bool selectAllText = false)
     {
         _isEdit = isEdit;
         _shape = shape;
@@ -87,7 +87,18 @@ public sealed partial class TextEntryDialog : ContentDialog
         IsPrimaryButtonEnabled = CanConfirm;
         UpdatePreview();
 
-        Opened += (_, _) => { IsKeyboardConfirmed = false; EntryBox.Focus(FocusState.Programmatic); };
+        Opened += (_, _) =>
+        {
+            IsKeyboardConfirmed = false;
+            // Focus once the dialog has finished opening; focusing inside Opened itself can lose
+            // to the editor canvas that still has the pointer.
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                EntryBox.Focus(FocusState.Keyboard);
+                if (selectAllText) EntryBox.SelectAll();
+                else EntryBox.Select(EntryBox.Text.Length, 0);
+            });
+        };
     }
 
     public string ResultText => EntryBox.Text;

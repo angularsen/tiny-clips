@@ -1935,6 +1935,113 @@ internal sealed class EditorController : IDisposable
         return ann;
     }
 
+    /// <summary>Placeholder text shown while a callout is dragged out, before its text is typed.</summary>
+    public const string CalloutDraftText = "Text";
+
+    // Set when the draft was placed by a plain click, so the final text is laid out the same way.
+    private Point? _calloutDraftClickPoint;
+
+    /// <summary>Starts an uncommitted callout preview (the <see cref="ActiveAnnotation"/>) with its
+    /// tip at the press point, using the current text defaults and placeholder text. Returns null
+    /// when the Text tool has no callout shape selected or nothing fits.</summary>
+    public Annotation? BeginCalloutDraft(Point tipPixel)
+    {
+        if (_bitmap is null || TextShapeDefault is not { } shape) return null;
+        CancelActiveAnnotation();
+        _calloutDraftClickPoint = null;
+        var ann = new Annotation
+        {
+            Tool = EditTool.Callout,
+            Bounds = new Rect(tipPixel.X, tipPixel.Y, 0, 0),
+            Thickness = StrokeThickness,
+            CalloutShape = shape,
+        };
+        new AnnotationText(CalloutDraftText, TextFontFamily, TextFontSize, TextColorDefault, TextBold, TextItalic,
+            TextUnderline, TextStrikethrough, TextBoxStyleDefault, shape, CalloutPointerWidthDefault,
+            CalloutPointerWidthOverride.HasValue).ApplyTo(ann);
+        var tip = new PointD(tipPixel.X, tipPixel.Y);
+        if (!CalloutLayout.TryPlaceWithTip(ann, tip, tip, _bitmap.PixelWidth, _bitmap.PixelHeight,
+            CalloutTextMetrics.Measure, CalloutTextMetrics.NaturalWidth(ann), InteractiveCalloutFitBounds())) return null;
+        ActiveAnnotation = ann;
+        AnnotationVisualInvalidated?.Invoke(this, ann);
+        return ann;
+    }
+
+    /// <summary>Moves the draft's body to be centered on a point; the tip stays where the drag began.</summary>
+    public void UpdateCalloutDraft(Point bodyCenterPixel)
+    {
+        if (_bitmap is null || ActiveAnnotation is not { Tool: EditTool.Callout } ann || ann.Points.Count != 1) return;
+        var tip = new PointD(ann.Points[0].X, ann.Points[0].Y);
+        if (CalloutLayout.TryPlaceWithTip(ann, new(bodyCenterPixel.X, bodyCenterPixel.Y), tip, _bitmap.PixelWidth,
+            _bitmap.PixelHeight, CalloutTextMetrics.Measure, CalloutTextMetrics.NaturalWidth(ann), InteractiveCalloutFitBounds()))
+            AnnotationVisualInvalidated?.Invoke(this, ann);
+    }
+
+    /// <summary>A click without a drag: place the draft the way a clicked callout always was,
+    /// centered on the click with an automatic tip.</summary>
+    public void PlaceCalloutDraftAutomatically(Point pixelPoint)
+    {
+        if (_bitmap is null || ActiveAnnotation is not { Tool: EditTool.Callout } ann) return;
+        _calloutDraftClickPoint = pixelPoint;
+        if (CalloutLayout.TryPlace(ann, new(pixelPoint.X, pixelPoint.Y), _bitmap.PixelWidth, _bitmap.PixelHeight,
+            CalloutTextMetrics.Measure, CalloutTextMetrics.NaturalWidth(ann)))
+            AnnotationVisualInvalidated?.Invoke(this, ann);
+    }
+
+    /// <summary>Applies the dialog's text and look to the draft, keeping its body center and tip,
+    /// and commits it as one undo step. Choosing plain text in the dialog adds plain text instead.</summary>
+    public bool TryCommitCalloutDraft(AnnotationText text, out string error)
+    {
+        error = CalloutFitError;
+        if (_bitmap is null || ActiveAnnotation is not { Tool: EditTool.Callout } ann) return false;
+        var body = ToRectD(ann.Bounds);
+        if (text.Shape is not { } shape)
+        {
+            if (!TryAddTextAnnotation(new Point(body.Center.X, body.Center.Y), text, out error)) return false;
+            CancelActiveAnnotation();
+            return true;
+        }
+        var before = ann.CaptureSnapshot();
+        var tip = ann.Points.Count > 0 ? new PointD(ann.Points[0].X, ann.Points[0].Y) : body.Center;
+        var tipWasVisible = ann.Points.Count > 0 && CalloutTipIsVisible(ann, 0);
+        text.ApplyTo(ann);
+        ann.CalloutShape = shape;
+        bool placed;
+        if (_calloutDraftClickPoint is { } click)
+        {
+            placed = CalloutLayout.TryPlace(ann, new(click.X, click.Y), _bitmap.PixelWidth, _bitmap.PixelHeight,
+                CalloutTextMetrics.Measure, CalloutTextMetrics.NaturalWidth(ann));
+        }
+        else
+        {
+            bool PlaceAt(PointD center) => CalloutLayout.TryPlaceWithTip(ann, center, tip, _bitmap.PixelWidth,
+                _bitmap.PixelHeight, CalloutTextMetrics.Measure, CalloutTextMetrics.NaturalWidth(ann), InteractiveCalloutFitBounds());
+            placed = PlaceAt(body.Center);
+            if (placed && tipWasVisible && !CalloutTipIsVisible(ann, 0))
+            {
+                // Longer text grew the bubble over its tip: slide it away from the tip until the
+                // arrow shows again.
+                var dx = body.Center.X - tip.X;
+                var dy = body.Center.Y - tip.Y;
+                var length = Math.Max(Math.Sqrt(dx * dx + dy * dy), 0.0001);
+                var step = Math.Max(8, Math.Max(ann.Bounds.Width, ann.Bounds.Height) / 10);
+                for (var k = 1; k <= 20 && !CalloutTipIsVisible(ann, 0); k++)
+                    PlaceAt(new PointD(body.Center.X + dx / length * step * k, body.Center.Y + dy / length * step * k));
+            }
+        }
+        if (!placed)
+        {
+            ann.RestoreSnapshot(before);
+            AnnotationVisualInvalidated?.Invoke(this, ann);
+            return false;
+        }
+        UpdateTextDefaults(text);
+        ActiveAnnotation = null;
+        CommitManualAnnotation(ann);
+        error = string.Empty;
+        return true;
+    }
+
     public bool TryAddTextAnnotation(Point pixelPoint, AnnotationText text, out string error)
     {
         error = CalloutFitError;
