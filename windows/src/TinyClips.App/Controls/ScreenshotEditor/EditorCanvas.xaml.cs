@@ -84,6 +84,12 @@ public sealed partial class EditorCanvas : UserControl
     private bool _overCalloutDropZone;
     // Dragging the body handle moves the body only; the tips stay put.
     private Annotation? _calloutBodyAnnotation;
+    // A new callout being dragged out with the Text tool: the press sets the tip, the release
+    // sets the body. A press that barely moves places it automatically, as a click always did.
+    private bool _calloutDrafting;
+    private bool _calloutDraftDragged;
+    private Point _calloutDraftStart;
+    private const double CalloutDraftDragDistance = 8;
     // A clicked or dragged arrow stays selected (Delete removes it, Alt+arrows nudge it) until
     // the next press elsewhere, a selection or tool change, or deletion.
     private Annotation? _selectedTipAnnotation;
@@ -330,6 +336,8 @@ public sealed partial class EditorCanvas : UserControl
         _calloutTipIsNew = false;
         _overCalloutDropZone = false;
         _calloutBodyAnnotation = null;
+        _calloutDrafting = false;
+        _calloutDraftDragged = false;
         _bendAnnotation = null;
         _rotatingAnnotation = null;
         _controller.EndAnnotationEdit();
@@ -407,6 +415,8 @@ public sealed partial class EditorCanvas : UserControl
             EditTool.Crop => "Drag to select an area, then choose Apply crop.",
             EditTool.Select => "Click an annotation to select it; drag inside to move, drag a handle to resize, or drag the grip above it to rotate. Del removes it.",
             EditTool.Background => "Use the Background panel to add padding, a background, and a frame.",
+            EditTool.Text when _controller.TextShapeDefault.HasValue =>
+                "Click to add a callout, or drag from what it points at to where the bubble goes.",
             EditTool.Text => "Click to add text, or select existing text to change its callout.",
             EditTool.Counter => "Click to add a badge. Drag the selected badge to move it, or click elsewhere for the next number.",
             EditTool.Emoji => "Click to place an emoji. Drag it or its handles to adjust it; click elsewhere to place another.",
@@ -2089,6 +2099,14 @@ public sealed partial class EditorCanvas : UserControl
 
         if (tool == EditTool.Text)
         {
+            if (_controller.TextShapeDefault.HasValue && _controller.BeginCalloutDraft(pixel) is not null)
+            {
+                _calloutDrafting = true;
+                _calloutDraftDragged = false;
+                _calloutDraftStart = p;
+                CaptureInteraction(e.Pointer);
+                return;
+            }
             BeginTextEntry(p);
             return;
         }
@@ -2162,6 +2180,15 @@ public sealed partial class EditorCanvas : UserControl
             return;
         }
 
+        if (_calloutDrafting)
+        {
+            if (!_calloutDraftDragged && Distance(p, _calloutDraftStart) >= CalloutDraftDragDistance)
+                _calloutDraftDragged = true;
+            if (_calloutDraftDragged)
+                _controller.UpdateCalloutDraft(_controller.CanvasToPixel(p, ImageHost.ActualWidth, ImageHost.ActualHeight));
+            return;
+        }
+
         if (_calloutBodyAnnotation is { } calloutBody)
         {
             var pixel = _controller.CanvasToPixel(p, ImageHost.ActualWidth, ImageHost.ActualHeight);
@@ -2230,6 +2257,15 @@ public sealed partial class EditorCanvas : UserControl
     private void OnPointerReleased(object sender, PointerRoutedEventArgs e)
     {
         if (_capturedPointer?.PointerId != e.Pointer.PointerId) return;
+        if (_calloutDrafting)
+        {
+            var dragged = _calloutDraftDragged;
+            var start = _controller.CanvasToPixel(_calloutDraftStart, ImageHost.ActualWidth, ImageHost.ActualHeight);
+            FinishPointerInteraction();
+            if (!dragged) _controller.PlaceCalloutDraftAutomatically(start);
+            FinishCalloutDraft();
+            return;
+        }
         if (_endpointAnnotation is { Tool: EditTool.Callout } tipOwner && _calloutTipIndex >= 0
             && _calloutTipIndex < tipOwner.Points.Count)
         {
@@ -2327,6 +2363,35 @@ public sealed partial class EditorCanvas : UserControl
                 return;
             var pixel = _controller.CanvasToPixel(canvasPoint, ImageHost.ActualWidth, ImageHost.ActualHeight);
             if (_controller.TryAddTextAnnotation(pixel, dialog.Result, out var error)) return;
+            await ShowCalloutErrorAsync(error);
+        }
+    }
+
+    /// <summary>Asks for the text of the dragged-out callout preview. Its placeholder text is
+    /// selected, so typing replaces it. Cancel discards the preview.</summary>
+    private async void FinishCalloutDraft()
+    {
+        if (_controller.Bitmap is not { } bitmap || _controller.ActiveAnnotation is not { Tool: EditTool.Callout } draft) return;
+        var dialog = new TextEntryDialog(
+            EditorFonts.Choices, draft.Text, draft.FontFamily, draft.FontSize, draft.Color,
+            draft.Bold, draft.Italic, draft.Underline, draft.Strikethrough, draft.TextBoxStyle,
+            isEdit: false, shape: draft.TextShape, pointerWidth: _controller.CalloutPointerWidthDefault,
+            hasExplicitPointerWidth: _controller.CalloutPointerWidthOverride.HasValue,
+            key: _controller.StrokeColor, imageWidth: bitmap.PixelWidth, selectAllText: true)
+        {
+            XamlRoot = XamlRoot,
+        };
+
+        while (true)
+        {
+            var result = await dialog.ShowAsync();
+            if ((result != ContentDialogResult.Primary && !dialog.IsKeyboardConfirmed) || string.IsNullOrWhiteSpace(dialog.ResultText))
+            {
+                if (ReferenceEquals(_controller.ActiveAnnotation, draft)) _controller.CancelActiveAnnotation();
+                return;
+            }
+            if (!ReferenceEquals(_controller.ActiveAnnotation, draft)) return;
+            if (_controller.TryCommitCalloutDraft(dialog.Result, out var error)) return;
             await ShowCalloutErrorAsync(error);
         }
     }

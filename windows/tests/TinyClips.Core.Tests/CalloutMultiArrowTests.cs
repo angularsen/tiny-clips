@@ -141,6 +141,29 @@ public sealed class CalloutMultiArrowTests
         Assert.Equal(new Vector2(360, 150), callout.Points[1]);
     }
 
+    [Fact]
+    public void PlaceWithTipCentersTheBodyAndKeepsTheTipWhereTheDragStarted()
+    {
+        var callout = new ScreenshotAnnotation
+        {
+            Tool = EditTool.Callout,
+            Text = "Text",
+            FontSize = 20,
+            TextBoxStyle = TextBoxStyle.Plain with { CornerRadius = 6, Padding = 8 },
+        };
+        static CalloutMeasurement? Measure(ScreenshotAnnotation _, double w) => new(40, WidestLine: 60, LineCount: 1);
+        Assert.True(CalloutLayout.TryPlaceWithTip(callout, new PointD(300, 300), new PointD(100, 80), 800, 600, Measure, 60));
+        Assert.Equal(300, callout.Bounds.X + callout.Bounds.Width / 2, 6);
+        Assert.Equal(300, callout.Bounds.Y + callout.Bounds.Height / 2, 6);
+        Assert.Equal(new Vector2(100, 80), Assert.Single(callout.Points));
+        Assert.True(callout.IsCalloutAutoWidth);
+
+        // Dragged past the edge: the body is nudged back inside, the tip is clamped.
+        Assert.True(CalloutLayout.TryPlaceWithTip(callout, new PointD(795, 300), new PointD(-20, 80), 800, 600, Measure, 60));
+        Assert.True(callout.Bounds.Right <= 800);
+        Assert.Equal(0, callout.Points[0].X, 3);
+    }
+
     private static int IndexOf(CalloutPath path, PointD end)
     {
         for (var i = 0; i < path.Segments.Count; i++)
