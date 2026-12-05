@@ -48,6 +48,11 @@ public static class CalloutGeometry
 
     /// <summary>Conservative visual bounds of the rotated contour including its centered outline.</summary>
     public static RectD VisualBounds(RectD body, PointD tip, double radius, double pointerWidth,
+        double rotation, double outlineWidth, CalloutShape shape = CalloutShape.Rectangle) =>
+        VisualBounds(body, [tip], radius, pointerWidth, rotation, outlineWidth, shape);
+
+    /// <summary>Visual bounds for a callout with any number of pointers (including none).</summary>
+    public static RectD VisualBounds(RectD body, IReadOnlyList<PointD> tips, double radius, double pointerWidth,
         double rotation, double outlineWidth, CalloutShape shape = CalloutShape.Rectangle)
     {
         var center = body.Center;
@@ -63,8 +68,9 @@ public static class CalloutGeometry
             points.Add(new(center.X - dx, center.Y - dy));
             points.Add(new(center.X + dx, center.Y + dy));
         }
-        if (HasPointer(body, tip, radius, pointerWidth, shape))
+        foreach (var tip in tips)
         {
+            if (!HasPointer(body, tip, radius, pointerWidth, shape)) continue;
             if (shape == CalloutShape.Thought)
             {
                 foreach (var dot in ThoughtDots(body, tip, pointerWidth))
@@ -98,31 +104,93 @@ public static class CalloutGeometry
             : width > 0 && body.Width > 0 && body.Height > 0 && EllipseDistance(body, tip) > 1;
 
     public static IReadOnlyList<CalloutPath> Contours(RectD body, PointD tip, double radius,
+        double pointerWidth, CalloutShape shape) => Contours(body, [tip], radius, pointerWidth, shape);
+
+    /// <summary>Contours for a callout with any number of pointers. With no tips (or only tips
+    /// inside the body) this is the plain body.</summary>
+    public static IReadOnlyList<CalloutPath> Contours(RectD body, IReadOnlyList<PointD> tips, double radius,
         double pointerWidth, CalloutShape shape)
     {
         if (body.Width <= 0 || body.Height <= 0) return [];
-        if (shape == CalloutShape.Rectangle) return [BuildPath(body, tip, radius, pointerWidth)];
+        if (shape == CalloutShape.Rectangle) return [BuildPath(body, tips, radius, pointerWidth)];
         var c = body.Center;
         var rx = body.Width / 2;
         var ry = body.Height / 2;
 
         if (shape == CalloutShape.Oval)
         {
-            var angle = Math.Atan2((tip.Y - c.Y) / ry, (tip.X - c.X) / rx);
-            var delta = 0d;
-            if (HasPointer(body, tip, radius, pointerWidth, shape))
+            var wedges = new List<(double Angle, double Delta, PointD Tip)>();
+            foreach (var tip in tips)
             {
+                if (!HasPointer(body, tip, radius, pointerWidth, shape)) continue;
+                var angle = Math.Atan2((tip.Y - c.Y) / ry, (tip.X - c.X) / rx);
                 var tangent = double.Hypot(rx * Math.Sin(angle), ry * Math.Cos(angle));
-                delta = Math.Min(Math.PI / 3, Math.Asin(Math.Min(1, pointerWidth / (2 * tangent))));
+                var delta = Math.Min(Math.PI / 3, Math.Asin(Math.Min(1, pointerWidth / (2 * tangent))));
                 delta = Math.Min(delta, Math.Acos(1 / EllipseDistance(body, tip)));
+                wedges.Add((angle, delta, tip));
             }
-            return [EllipsePath(c, rx, ry, angle, delta, tip)];
+            if (wedges.Count == 0)
+            {
+                // Keep the historical start angle for a single hidden tip.
+                var tip = tips.Count > 0 ? tips[0] : c;
+                return [EllipsePath(c, rx, ry, Math.Atan2((tip.Y - c.Y) / ry, (tip.X - c.X) / rx), 0, tip)];
+            }
+            if (wedges.Count == 1) return [EllipsePath(c, rx, ry, wedges[0].Angle, wedges[0].Delta, wedges[0].Tip)];
+            return [MultiWedgeEllipsePath(c, rx, ry, wedges)];
         }
 
         var paths = new List<CalloutPath> { ThoughtCloudGeometry.Build(body) };
-        foreach (var dot in ThoughtDots(body, tip, pointerWidth))
-            paths.Add(EllipsePath(dot.Center, dot.Radius, dot.Radius, 0, 0, default));
+        foreach (var tip in tips)
+            foreach (var dot in ThoughtDots(body, tip, pointerWidth))
+                paths.Add(EllipsePath(dot.Center, dot.Radius, dot.Radius, 0, 0, default));
         return paths;
+    }
+
+    // One closed ellipse with a wedge per pointer, walked clockwise by angle. Neighbouring wedges
+    // that would overlap meet halfway between their tips instead, so the contour never folds back.
+    private static CalloutPath MultiWedgeEllipsePath(PointD center, double rx, double ry,
+        List<(double Angle, double Delta, PointD Tip)> wedges)
+    {
+        const double turn = 2 * Math.PI;
+        var sorted = wedges
+            .Select(w => (Angle: ((w.Angle % turn) + turn) % turn, w.Delta, w.Tip))
+            .OrderBy(w => w.Angle)
+            .ToArray();
+        var n = sorted.Length;
+        var lo = sorted.Select(w => w.Angle - w.Delta).ToArray();
+        var hi = sorted.Select(w => w.Angle + w.Delta).ToArray();
+        for (var i = 0; i < n; i++)
+        {
+            var next = (i + 1) % n;
+            var wrap = next == 0 ? turn : 0;
+            if (hi[i] > lo[next] + wrap)
+            {
+                var mid = (sorted[i].Angle + sorted[next].Angle + wrap) / 2;
+                hi[i] = mid;
+                lo[next] = mid - wrap;
+            }
+        }
+
+        PointD At(double angle) => new(center.X + rx * Math.Cos(angle), center.Y + ry * Math.Sin(angle));
+        var start = At(hi[0]);
+        var segments = new List<CalloutPathSegment>();
+        for (var i = 0; i < n; i++)
+        {
+            var next = (i + 1) % n;
+            var from = hi[i];
+            var to = lo[next] + (next == 0 ? turn : 0);
+            var sweep = to - from;
+            // Renderers draw each arc as a small arc, so split anything past half a turn.
+            var pieces = sweep > Math.PI ? 2 : 1;
+            for (var piece = 0; piece < pieces && sweep > 1e-9; piece++)
+            {
+                var arc = new CalloutArc(center, rx, ry, from + sweep * piece / pieces, sweep / pieces);
+                segments.Add(new(arc.At(1), Arc: arc));
+            }
+            segments.Add(new(sorted[next].Tip));
+            segments.Add(new(next == 0 ? start : At(hi[next])));
+        }
+        return new(start, segments);
     }
 
     // Replace the small arc facing the tip with two lines. There is no separate triangle
@@ -163,12 +231,23 @@ public static class CalloutGeometry
 
     /// <summary>Test each filled contour separately; the spaces between thought dots are not a tail.</summary>
     public static bool Contains(RectD body, PointD tip, double radius, double width, CalloutShape shape,
+        PointD point, double tolerance) => Contains(body, [tip], radius, width, shape, point, tolerance);
+
+    public static bool Contains(RectD body, IReadOnlyList<PointD> tips, double radius, double width, CalloutShape shape,
         PointD point, double tolerance)
     {
         var reach = tolerance + (shape == CalloutShape.Thought ? width / 2 : 0);
-        if (point.X < Math.Min(body.Left, tip.X) - reach || point.X > Math.Max(body.Right, tip.X) + reach ||
-            point.Y < Math.Min(body.Top, tip.Y) - reach || point.Y > Math.Max(body.Bottom, tip.Y) + reach) return false;
-        foreach (var path in Contours(body, tip, radius, width, shape))
+        double left = body.Left, top = body.Top, right = body.Right, bottom = body.Bottom;
+        foreach (var tip in tips)
+        {
+            left = Math.Min(left, tip.X);
+            top = Math.Min(top, tip.Y);
+            right = Math.Max(right, tip.X);
+            bottom = Math.Max(bottom, tip.Y);
+        }
+        if (point.X < left - reach || point.X > right + reach ||
+            point.Y < top - reach || point.Y > bottom + reach) return false;
+        foreach (var path in Contours(body, tips, radius, width, shape))
         {
             var polygon = new List<PointD> { path.Start };
             foreach (var segment in path.Segments)
@@ -195,20 +274,35 @@ public static class CalloutGeometry
         return false;
     }
 
-    public static CalloutPath BuildPath(RectD body, PointD tip, double cornerRadius, double pointerWidth)
+    public static CalloutPath BuildPath(RectD body, PointD tip, double cornerRadius, double pointerWidth) =>
+        BuildPath(body, [tip], cornerRadius, pointerWidth);
+
+    public static CalloutPath BuildPath(RectD body, IReadOnlyList<PointD> tips, double cornerRadius, double pointerWidth)
     {
         var radius = Math.Clamp(cornerRadius, 0, Math.Min(body.Width, body.Height) / 2);
-        var attachment = Attachment(body, tip, radius, pointerWidth);
+        var attachments = new List<(CalloutAttachment Attachment, PointD Tip)>();
+        foreach (var tip in tips)
+        {
+            if (Attachment(body, tip, radius, pointerWidth) is { } attachment) attachments.Add((attachment, tip));
+        }
         var segments = new List<CalloutPathSegment>();
         void Line(PointD point) => segments.Add(new(point));
         void Corner(PointD control, PointD end) => segments.Add(new(end, control));
         void Edge(CalloutEdge edge, PointD end)
         {
-            if (attachment is { } a && a.Edge == edge)
+            // Pointers on one edge are walked clockwise. Where two bases overlap, the later one
+            // starts where the earlier one ends, so the outline never doubles back on itself.
+            var cursor = double.NegativeInfinity;
+            foreach (var (a, tip) in attachments.Where(x => x.Attachment.Edge == edge)
+                         .OrderBy(x => Along(edge, x.Attachment.First)))
             {
-                Line(a.First);
+                var first = a.First;
+                if (Along(edge, first) < cursor) first = AtAlong(edge, first, cursor);
+                if (Along(edge, first) > Along(edge, a.Second)) first = a.Second;
+                Line(first);
                 Line(tip);
                 Line(a.Second);
+                cursor = Along(edge, a.Second);
             }
             Line(end);
         }
@@ -227,6 +321,23 @@ public static class CalloutGeometry
         Corner(new(left, top), new(left + radius, top));
         return new CalloutPath(new(left + radius, top), segments);
     }
+
+    // Distance along an edge in its clockwise direction.
+    private static double Along(CalloutEdge edge, PointD p) => edge switch
+    {
+        CalloutEdge.Top => p.X,
+        CalloutEdge.Right => p.Y,
+        CalloutEdge.Bottom => -p.X,
+        _ => -p.Y,
+    };
+
+    private static PointD AtAlong(CalloutEdge edge, PointD p, double along) => edge switch
+    {
+        CalloutEdge.Top => p with { X = along },
+        CalloutEdge.Right => p with { Y = along },
+        CalloutEdge.Bottom => p with { X = -along },
+        _ => p with { Y = -along },
+    };
 
     /// <summary>
     /// Finds an attachment on a straight section of the rounded body. Returns no attachment

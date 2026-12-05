@@ -6,12 +6,12 @@ namespace TinyClips.App.ScreenshotEditor;
 
 internal static class CalloutXamlGeometry
 {
-    public static PathGeometry Create(RectD body, PointD tip, TextBoxStyle style, double width, CalloutShape shape,
+    public static PathGeometry Create(RectD body, IReadOnlyList<PointD> tips, TextBoxStyle style, double width, CalloutShape shape,
         double scale = 1, double offsetX = 0, double offsetY = 0)
     {
         Point Place(PointD p) => new(p.X * scale + offsetX, p.Y * scale + offsetY);
         var geometry = new PathGeometry { FillRule = FillRule.Nonzero };
-        foreach (var contour in CalloutGeometry.Contours(body, tip, style.CornerRadius, width, shape))
+        foreach (var contour in CalloutGeometry.Contours(body, tips, style.CornerRadius, width, shape))
         {
             var figure = new PathFigure { StartPoint = Place(contour.Start), IsClosed = true, IsFilled = true };
             foreach (var segment in contour.Segments)

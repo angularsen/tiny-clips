@@ -354,7 +354,7 @@ public sealed partial class TextEntryDialog : ContentDialog
             PreviewContent.Width = body.Right + half;
             PreviewContent.Height = tip.Y + half;
             PreviewContour.Visibility = Visibility.Visible;
-            PreviewContour.Data = CalloutXamlGeometry.Create(body, tip, _textBoxStyle, _pointerWidth, shape);
+            PreviewContour.Data = CalloutXamlGeometry.Create(body, [tip], _textBoxStyle, _pointerWidth, shape);
             PreviewContour.Fill = new SolidColorBrush(_textBoxStyle.BackgroundColor);
             PreviewContour.Stroke = new SolidColorBrush(_textBoxStyle.BorderColor);
             PreviewContour.StrokeThickness = _textBoxStyle.BorderWidth;

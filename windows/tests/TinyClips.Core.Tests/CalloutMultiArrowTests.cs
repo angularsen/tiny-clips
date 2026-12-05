@@ -1,0 +1,150 @@
+using System.Numerics;
+using TinyClips.Core.Editing;
+using Windows.Foundation;
+
+namespace TinyClips.Core.Tests;
+
+public sealed class CalloutMultiArrowTests
+{
+    private static readonly RectD Body = new(0, 0, 200, 100);
+
+    [Fact]
+    public void RectangleWithTwoTipsIsOneClosedContourThroughBothTips()
+    {
+        PointD[] tips = [new(40, -60), new(260, 50)];
+        var path = CalloutGeometry.BuildPath(Body, tips, 6, 24);
+        Assert.Equal(path.Start, path.Segments[^1].End);
+        foreach (var tip in tips) Assert.Single(path.Segments, s => s.End == tip);
+        Assert.Equal(4, path.Segments.Count(s => s.Control is not null));
+        // Top tip first, then the right one: the contour stays clockwise.
+        Assert.True(IndexOf(path, tips[0]) < IndexOf(path, tips[1]));
+    }
+
+    [Fact]
+    public void TipsOnOneEdgeAreWalkedClockwiseAndOverlappingBasesDoNotFoldBack()
+    {
+        // Listed right-to-left on purpose; the bases overlap.
+        PointD[] tips = [new(110, -50), new(100, -50)];
+        var path = CalloutGeometry.BuildPath(Body, tips, 6, 24);
+        Assert.True(IndexOf(path, tips[1]) < IndexOf(path, tips[0]));
+        var topXs = path.Segments.Where(s => s.Control is null && s.End.Y == 0).Select(s => s.End.X).ToArray();
+        Assert.Equal(topXs.OrderBy(x => x), topXs);
+    }
+
+    [Fact]
+    public void SingleTipListMatchesTheSingleTipOverload()
+    {
+        var tip = new PointD(250, 120);
+        foreach (var shape in Enum.GetValues<CalloutShape>())
+        {
+            var one = CalloutGeometry.Contours(Body, tip, 6, 24, shape);
+            var list = CalloutGeometry.Contours(Body, [tip], 6, 24, shape);
+            Assert.Equal(one.Count, list.Count);
+            for (var i = 0; i < one.Count; i++)
+            {
+                Assert.Equal(one[i].Start, list[i].Start);
+                Assert.Equal(one[i].Segments, list[i].Segments);
+            }
+        }
+    }
+
+    [Fact]
+    public void NoTipsDrawsThePlainBody()
+    {
+        Assert.Equal(8, CalloutGeometry.BuildPath(Body, Array.Empty<PointD>(), 6, 24).Segments.Count);
+        var oval = Assert.Single(CalloutGeometry.Contours(Body, Array.Empty<PointD>(), 6, 24, CalloutShape.Oval));
+        Assert.Equal(2, oval.Segments.Count);
+        Assert.Single(CalloutGeometry.Contours(Body, Array.Empty<PointD>(), 6, 24, CalloutShape.Thought));
+    }
+
+    [Fact]
+    public void OvalWithThreeTipsHasAWedgePerTipAndArcsUnderHalfATurn()
+    {
+        var c = Body.Center;
+        PointD[] tips = [new(c.X, -80), new(320, c.Y), new(-100, 180)];
+        var oval = Assert.Single(CalloutGeometry.Contours(Body, tips, 6, 24, CalloutShape.Oval));
+        Assert.Equal(oval.Start, oval.Segments[^1].End);
+        foreach (var tip in tips) Assert.Single(oval.Segments, s => s.End == tip);
+        Assert.All(oval.Segments.Where(s => s.Arc.HasValue), s => Assert.InRange(s.Arc!.Value.Sweep, 0, Math.PI + 1e-9));
+        // The arcs and the three wedges together make one full turn.
+        var wedges = tips.Sum(t =>
+        {
+            var angle = Math.Atan2((t.Y - c.Y) / 50, (t.X - c.X) / 100);
+            var tangent = double.Hypot(100 * Math.Sin(angle), 50 * Math.Cos(angle));
+            return 2 * Math.Min(Math.PI / 3, Math.Asin(12 / tangent));
+        });
+        Assert.Equal(Math.Tau - wedges, oval.Segments.Sum(s => s.Arc?.Sweep ?? 0), 8);
+    }
+
+    [Fact]
+    public void OvalTipsCloseTogetherShareABasePointInsteadOfOverlapping()
+    {
+        var c = Body.Center;
+        PointD[] tips = [new(c.X - 2, -80), new(c.X + 2, -80)];
+        var oval = Assert.Single(CalloutGeometry.Contours(Body, tips, 6, 120, CalloutShape.Oval));
+        Assert.All(oval.Segments.Where(s => s.Arc.HasValue), s => Assert.True(s.Arc!.Value.Sweep >= 0));
+        foreach (var tip in tips) Assert.Single(oval.Segments, s => s.End == tip);
+    }
+
+    [Fact]
+    public void ThoughtBubbleGetsDotsForEveryTip()
+    {
+        PointD[] tips = [new(-150, -80), new(350, 180)];
+        var paths = CalloutGeometry.Contours(Body, tips, 6, 24, CalloutShape.Thought);
+        Assert.Equal(1 + 3 * tips.Length, paths.Count);
+    }
+
+    [Fact]
+    public void VisualBoundsAndHitTestingCoverEveryTip()
+    {
+        PointD[] tips = [new(40, -60), new(260, 50)];
+        var bounds = CalloutGeometry.VisualBounds(Body, tips, 6, 24, 0, 2);
+        Assert.Equal(-61, bounds.Top, 8);
+        Assert.Equal(261, bounds.Right, 8);
+
+        var callout = new ScreenshotAnnotation
+        {
+            Tool = EditTool.Callout,
+            Bounds = new Rect(0, 0, 200, 100),
+            PointerWidth = 24,
+            TextBoxStyle = TextBoxStyle.Plain with { CornerRadius = 6 },
+        };
+        foreach (var tip in tips) callout.Points.Add(new Vector2((float)tip.X, (float)tip.Y));
+        Assert.Same(callout, ScreenshotAnnotationHitTest.FindBody(EditTool.Select, [callout], null, new Point(40, -50)));
+        Assert.Same(callout, ScreenshotAnnotationHitTest.FindBody(EditTool.Select, [callout], null, new Point(250, 50)));
+        Assert.Null(ScreenshotAnnotationHitTest.FindBody(EditTool.Select, [callout], null, new Point(250, -50)));
+
+        var overflow = AnnotationOverflowMath.VisualBounds(callout.CaptureSnapshot());
+        Assert.NotNull(overflow);
+        var half = callout.TextBoxStyle.BorderWidth / 2;
+        Assert.Equal(260 + half, overflow!.Value.Right, 3);
+        Assert.Equal(-60 - half, overflow.Value.Top, 3);
+    }
+
+    [Fact]
+    public void ReflowKeepsEveryTipInPlace()
+    {
+        var callout = new ScreenshotAnnotation
+        {
+            Tool = EditTool.Callout,
+            Bounds = new Rect(100, 100, 200, 100),
+            PointerWidth = 24,
+            Text = "Hi",
+            TextBoxStyle = TextBoxStyle.Plain with { CornerRadius = 6 },
+        };
+        callout.Points.Add(new Vector2(150, 40));
+        callout.Points.Add(new Vector2(360, 150));
+        Assert.True(CalloutLayout.TryReflow(callout, 500, 400, (_, _) => new CalloutMeasurement(120)));
+        Assert.Equal(120, callout.Bounds.Height);
+        Assert.Equal(2, callout.Points.Count);
+        Assert.Equal(new Vector2(150, 40), callout.Points[0]);
+        Assert.Equal(new Vector2(360, 150), callout.Points[1]);
+    }
+
+    private static int IndexOf(CalloutPath path, PointD end)
+    {
+        for (var i = 0; i < path.Segments.Count; i++)
+            if (path.Segments[i].End == end) return i;
+        return -1;
+    }
+}

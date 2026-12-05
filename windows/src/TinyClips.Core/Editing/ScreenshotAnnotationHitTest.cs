@@ -36,11 +36,11 @@ public static class ScreenshotAnnotationHitTest
         var point = new PointD(pixel.X, pixel.Y);
         if (ann.Tool == EditTool.Magnify)
             return RotatableAnnotationGeometry.Distance(point, new(b.X + b.Width / 2, b.Y + b.Height / 2)) <= b.Width / 2;
-        if (ann.Tool == EditTool.Callout && ann.Points.Count == 1)
+        if (ann.Tool == EditTool.Callout)
         {
             point = RotatableAnnotationGeometry.Rotate(point, new RectD(b.X, b.Y, b.Width, b.Height).Center, -ann.Rotation);
-            var tip = new PointD(ann.Points[0].X, ann.Points[0].Y);
-            return CalloutGeometry.Contains(new RectD(b.X, b.Y, b.Width, b.Height), tip,
+            var tips = ann.Points.Select(p => new PointD(p.X, p.Y)).ToArray();
+            return CalloutGeometry.Contains(new RectD(b.X, b.Y, b.Width, b.Height), tips,
                 ann.TextBoxStyle.CornerRadius, ann.PointerWidth, ann.CalloutShape, point, ann.TextBoxStyle.BorderWidth / 2 + 6);
         }
         if (ann.Tool is EditTool.Emoji or EditTool.Pointer || ann.IsRotated)
