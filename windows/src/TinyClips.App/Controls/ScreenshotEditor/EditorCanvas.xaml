@@ -162,8 +162,7 @@
                         <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="9"
                                   Foreground="{ThemeResource AccentFillColorDefaultBrush}" Glyph="&#xE72C;" />
                     </Grid>
-                    <!--  Callout adorners. Like the other grips these are placed and hit-tested in code;
-                          only the arrow delete button is a real control.  -->
+                    <!--  Callout adorners. Like the other grips these are placed and hit-tested in code.  -->
                     <Grid x:Name="CalloutMoveHandle" Canvas.ZIndex="10002" Width="20" Height="20"
                           IsHitTestVisible="False" Visibility="Collapsed">
                         <Ellipse Fill="{ThemeResource ControlSolidFillColorDefaultBrush}"
@@ -179,19 +178,13 @@
                                   Foreground="{ThemeResource AccentFillColorDefaultBrush}" Glyph="&#xE710;" />
                     </Grid>
                     <Grid x:Name="CalloutArrowDropZone" Canvas.ZIndex="10001" Width="40" Height="40"
-                          IsHitTestVisible="False" Opacity="0.75" Visibility="Collapsed">
+                          IsHitTestVisible="False" Visibility="Collapsed">
                         <Ellipse x:Name="CalloutArrowDropZoneDisc"
                                  Fill="{ThemeResource SystemFillColorCriticalBackgroundBrush}"
                                  Stroke="{ThemeResource SystemFillColorCriticalBrush}" StrokeDashArray="3,2" StrokeThickness="2" />
                         <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="16"
                                   Foreground="{ThemeResource SystemFillColorCriticalBrush}" Glyph="&#xE74D;" />
                     </Grid>
-                    <Button x:Name="CalloutArrowDeleteButton" Canvas.ZIndex="10003" Width="28" Height="28"
-                            Padding="0" CornerRadius="14" Visibility="Collapsed" IsTabStop="False"
-                            AutomationProperties.Name="Delete arrow" ToolTipService.ToolTip="Delete arrow"
-                            Click="OnCalloutArrowDeleteClick">
-                        <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="12" Glyph="&#xE74D;" />
-                    </Button>
                 </Canvas>
                 <!-- Shares the image's layout and ScrollView transform; never exported/hit-tested. -->
                 <Canvas x:Name="SensitiveTextLayer" IsHitTestVisible="False" />

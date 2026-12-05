@@ -92,11 +92,15 @@ public sealed partial class EditorCanvas : UserControl
     // it, and whether the pointer is over the delete drop zone in the middle of the body.
     private int _calloutTipIndex = -1;
     private bool _calloutTipIsNew;
+    // How far (in DIPs) the pointer has strayed from the + grip; a short drag counts as a click.
+    private Point _calloutAddPressPoint;
+    private double _calloutAddDragDistance;
+    private const double CalloutAddClickDistance = 50;
     private bool _overCalloutDropZone;
     // Dragging the body handle moves the body only; the tips stay put.
     private Annotation? _calloutBodyAnnotation;
-    // A clicked or dragged arrow stays selected (showing its delete button) until the next press
-    // elsewhere, a selection or tool change, or deletion.
+    // A clicked or dragged arrow stays selected (Delete removes it, Alt+arrows nudge it) until
+    // the next press elsewhere, a selection or tool change, or deletion.
     private Annotation? _selectedTipAnnotation;
     private int _selectedTipIndex = -1;
     private readonly List<Ellipse> _calloutTipHandles = new();
@@ -1956,6 +1960,8 @@ public sealed partial class EditorCanvas : UserControl
             _endpointAnnotation = callout;
             _calloutTipIndex = index;
             _calloutTipIsNew = true;
+            _calloutAddPressPoint = p;
+            _calloutAddDragDistance = 0;
             PositionMarquee(callout);
             return true;
         }
@@ -1990,36 +1996,12 @@ public sealed partial class EditorCanvas : UserControl
         return best;
     }
 
-    /// <summary>The one "add arrow" grip: the edge midpoint (in image pixels) facing furthest
-    /// from the existing arrows, so it never sits on top of a tip.</summary>
+    /// <summary>The one "add arrow" grip, in image pixels: the middle of the bottom edge, well
+    /// away from the rotation grip above the top edge.</summary>
     private static PointD CalloutAddArrowPoint(Annotation callout)
     {
         var body = EditorController.ToRectD(callout.Bounds);
-        var c = body.Center;
-        var rx = Math.Max(body.Width / 2, 0.0001);
-        var ry = Math.Max(body.Height / 2, 0.0001);
-        var tipAngles = callout.Points.Select(t => Math.Atan2((t.Y - c.Y) / ry, (t.X - c.X) / rx)).ToArray();
-        // Bottom first so ties stay clear of the rotation grip above the top edge.
-        PointD[] candidates = [new(c.X, body.Bottom), new(body.Right, c.Y), new(body.Left, c.Y), new(c.X, body.Top)];
-        var best = candidates[0];
-        var bestScore = double.NegativeInfinity;
-        foreach (var candidate in candidates)
-        {
-            var angle = Math.Atan2((candidate.Y - c.Y) / ry, (candidate.X - c.X) / rx);
-            var score = tipAngles.Length == 0 ? 0 : tipAngles.Min(t => AngleBetween(t, angle));
-            if (score > bestScore + 1e-6)
-            {
-                best = candidate;
-                bestScore = score;
-            }
-        }
-        return RotatableAnnotationGeometry.Rotate(best, c, callout.Rotation);
-    }
-
-    private static double AngleBetween(double a, double b)
-    {
-        var d = Math.Abs(a - b) % (2 * Math.PI);
-        return d > Math.PI ? 2 * Math.PI - d : d;
+        return RotatableAnnotationGeometry.Rotate(new PointD(body.Center.X, body.Bottom), body.Center, callout.Rotation);
     }
 
     private static double Distance(Point a, Point b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
@@ -2039,7 +2021,6 @@ public sealed partial class EditorCanvas : UserControl
             Canvas.GetTop(CalloutArrowDropZone) + CalloutArrowDropZone.Height / 2);
         CalloutArrowDropZone.Width = size;
         CalloutArrowDropZone.Height = size;
-        CalloutArrowDropZone.Opacity = _overCalloutDropZone ? 1 : 0.75;
         CalloutArrowDropZoneDisc.StrokeDashArray = _overCalloutDropZone ? null : new DoubleCollection { 3, 2 };
         PositionHandle(CalloutArrowDropZone, center);
     }
@@ -2074,12 +2055,6 @@ public sealed partial class EditorCanvas : UserControl
         PositionMarquee(callout);
         UpdateCanvasAccessibleName(callout);
         return true;
-    }
-
-    private void OnCalloutArrowDeleteClick(object sender, RoutedEventArgs e)
-    {
-        TryDeleteSelectedCalloutArrow();
-        OverlayCanvas.Focus(FocusState.Programmatic);
     }
 
     private void PositionCalloutAdorners(Annotation ann, double scale, double offX, double offY)
@@ -2136,19 +2111,6 @@ public sealed partial class EditorCanvas : UserControl
             PositionHandle(CalloutAddArrowHandle, ToCanvas(new Point(add.X, add.Y), scale, offX, offY));
             CalloutAddArrowHandle.Visibility = Visibility.Visible;
         }
-
-        if (ReferenceEquals(_selectedTipAnnotation, ann) && _selectedTipIndex >= 0)
-        {
-            var tip = EditorController.CalloutTipWorld(ann, _selectedTipIndex);
-            var tipCanvas = ToCanvas(new Point(tip.X, tip.Y), scale, offX, offY);
-            // Sit just past the tip, on the side away from the body.
-            var dx = tipCanvas.X - centerCanvas.X;
-            var dy = tipCanvas.Y - centerCanvas.Y;
-            var length = Math.Sqrt(dx * dx + dy * dy);
-            (dx, dy) = length > 1 ? (dx / length, dy / length) : (Math.Sqrt(.5), -Math.Sqrt(.5));
-            PositionHandle(CalloutArrowDeleteButton, new Point(tipCanvas.X + dx * 26, tipCanvas.Y + dy * 26));
-            CalloutArrowDeleteButton.Visibility = Visibility.Visible;
-        }
     }
 
     private void HideCalloutAdorners()
@@ -2157,7 +2119,6 @@ public sealed partial class EditorCanvas : UserControl
         CalloutMoveHandle.Visibility = Visibility.Collapsed;
         CalloutAddArrowHandle.Visibility = Visibility.Collapsed;
         CalloutArrowDropZone.Visibility = Visibility.Collapsed;
-        CalloutArrowDeleteButton.Visibility = Visibility.Collapsed;
     }
 
     private static Point ToCanvas(Point pixel, double scale, double offX, double offY) =>
@@ -2625,6 +2586,8 @@ public sealed partial class EditorCanvas : UserControl
             var pixel = _controller.CanvasToPixel(p, ImageHost.ActualWidth, ImageHost.ActualHeight);
             if (_endpointAnnotation.Tool == EditTool.Callout)
             {
+                if (_calloutTipIsNew)
+                    _calloutAddDragDistance = Math.Max(_calloutAddDragDistance, Distance(p, _calloutAddPressPoint));
                 _controller.MoveCalloutTip(_endpointAnnotation, _calloutTipIndex, pixel);
                 _overCalloutDropZone = IsOverCalloutDropZone(p, _endpointAnnotation);
                 UpdateCalloutDropZoneHighlight();
@@ -2650,6 +2613,12 @@ public sealed partial class EditorCanvas : UserControl
         {
             // Dropping on the bin deletes the arrow; a new arrow that never left the body is
             // dropped too. Both happen inside the drag's undo group.
+            if (_calloutTipIsNew && _calloutAddDragDistance < CalloutAddClickDistance)
+            {
+                // Clicking + (or a short drag) adds a ready-made arrow instead.
+                _overCalloutDropZone = false;
+                _controller.PlaceDefaultCalloutTip(tipOwner, _calloutTipIndex);
+            }
             if (_overCalloutDropZone || (_calloutTipIsNew && !EditorController.CalloutTipIsVisible(tipOwner, _calloutTipIndex)))
             {
                 _controller.RemoveCalloutTip(tipOwner, _calloutTipIndex);

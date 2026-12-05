@@ -2064,6 +2064,75 @@ internal sealed class EditorController : IDisposable
         AnnotationVisualInvalidated?.Invoke(this, ann);
     }
 
+    /// <summary>Puts a tip where a clicked + grip should: out from the body in the direction
+    /// furthest from the other arrows (downward when there are none), as long as the other
+    /// visible arrows on average, or the default tail length. Returns false when nothing fits.</summary>
+    public bool PlaceDefaultCalloutTip(Annotation ann, int index)
+    {
+        if (_bitmap is null || ann.Tool != EditTool.Callout || index < 0 || index >= ann.Points.Count) return false;
+        var body = ToRectD(ann.Bounds);
+        var c = body.Center;
+        var rx = Math.Max(body.Width / 2, 0.0001);
+        var ry = Math.Max(body.Height / 2, 0.0001);
+        // Distance from the center to the outline along a unit direction (local, unrotated).
+        double Boundary(double dx, double dy) => ann.CalloutShape == CalloutShape.Rectangle
+            ? Math.Min(Math.Abs(dx) > 1e-9 ? rx / Math.Abs(dx) : double.MaxValue, Math.Abs(dy) > 1e-9 ? ry / Math.Abs(dy) : double.MaxValue)
+            : 1 / Math.Sqrt(dx * dx / (rx * rx) + dy * dy / (ry * ry));
+
+        var others = new List<(double Angle, double Length)>();
+        for (var i = 0; i < ann.Points.Count; i++)
+        {
+            if (i == index) continue;
+            var t = ann.Points[i];
+            var dx = t.X - c.X;
+            var dy = t.Y - c.Y;
+            var distance = Math.Sqrt(dx * dx + dy * dy);
+            if (distance < 1e-6) continue;
+            var length = CalloutTipIsVisible(ann, i) ? distance - Boundary(dx / distance, dy / distance) : double.NaN;
+            others.Add((Math.Atan2(dy, dx), length));
+        }
+        var lengths = others.Select(o => o.Length).Where(l => double.IsFinite(l) && l > 0).ToArray();
+        var preferred = Math.Max(24, lengths.Length > 0 ? lengths.Average() : CalloutAppearance.InitialTailLength(ann.FontSize));
+
+        // Sixteen directions, starting straight down and fanning out both ways, so ties favor down.
+        const int steps = 16;
+        var candidates = new List<double>();
+        for (var k = 0; k <= steps / 2; k++)
+        {
+            candidates.Add(Math.PI / 2 + k * Math.Tau / steps);
+            if (k > 0 && k < steps / 2) candidates.Add(Math.PI / 2 - k * Math.Tau / steps);
+        }
+        static double Gap(double a, double b)
+        {
+            var d = Math.Abs(a - b) % Math.Tau;
+            return d > Math.PI ? Math.Tau - d : d;
+        }
+        var ordered = candidates
+            .Select((angle, order) => (angle, order, score: others.Count == 0 ? 0 : others.Min(o => Gap(o.Angle, angle))))
+            .OrderByDescending(x => Math.Round(x.score, 6)).ThenBy(x => x.order)
+            .Select(x => x.angle)
+            .ToArray();
+
+        var previous = ann.Points[index];
+        foreach (var length in new[] { preferred, preferred / 2 })
+        {
+            foreach (var angle in ordered)
+            {
+                var (dy, dx) = Math.SinCos(angle);
+                var reach = Boundary(dx, dy) + length;
+                ann.Points[index] = new Vector2((float)(c.X + dx * reach), (float)(c.Y + dy * reach));
+                if (CalloutTipIsVisible(ann, index) && CalloutFits(ann))
+                {
+                    MarkDirty();
+                    AnnotationVisualInvalidated?.Invoke(this, ann);
+                    return true;
+                }
+            }
+        }
+        ann.Points[index] = previous;
+        return false;
+    }
+
     /// <summary>True when the tip is outside the body, so it draws a pointer.</summary>
     public static bool CalloutTipIsVisible(Annotation ann, int index)
     {
