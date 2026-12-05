@@ -387,6 +387,63 @@
                         <local:SwatchColorPicker x:Name="TextInkPicker" IsAlphaEnabled="True"
                             AutomationProperties.AutomationId="EditorTextInk" AutomationProperties.Name="Text color" ColorChanged="OnColorChanged" />
                     </StackPanel>
+                    <!--  Callout pointer style (chips follow CalloutPointerPreset; Custom has no chip)  -->
+                    <StackPanel x:Name="CalloutPointerSection" Spacing="6">
+                        <TextBlock Text="Pointer" />
+                        <VariableSizedWrapGrid x:Name="CalloutPointerPresetGrid" ItemHeight="44" ItemWidth="60"
+                            MaximumRowsOrColumns="4" Orientation="Horizontal"
+                            AutomationProperties.AutomationId="EditorCalloutPointerPresets" AutomationProperties.Name="Pointer style" />
+                        <Expander x:Name="CalloutPointerDetailsExpander" Header="Pointer details" HorizontalAlignment="Stretch"
+                                  HorizontalContentAlignment="Stretch" Padding="8,8,8,10"
+                                  AutomationProperties.AutomationId="EditorCalloutPointerDetails" AutomationProperties.Name="Pointer details">
+                            <StackPanel Spacing="10">
+                                <ComboBox x:Name="CalloutPointerKindCombo" Header="Type" HorizontalAlignment="Stretch"
+                                    AutomationProperties.AutomationId="EditorCalloutPointerKind" SelectionChanged="OnCalloutPointerDetailChanged">
+                                    <ComboBoxItem Content="Wedge" />
+                                    <ComboBoxItem Content="Line" />
+                                </ComboBox>
+                                <StackPanel x:Name="CalloutPointerLineOptions" Spacing="10">
+                                    <ComboBox x:Name="CalloutPointerDashCombo" Header="Line" HorizontalAlignment="Stretch"
+                                        AutomationProperties.AutomationId="EditorCalloutPointerDash" SelectionChanged="OnCalloutPointerDetailChanged">
+                                        <ComboBoxItem Content="Solid" />
+                                        <ComboBoxItem Content="Dashed" />
+                                        <ComboBoxItem Content="Dotted" />
+                                    </ComboBox>
+                                    <ComboBox x:Name="CalloutPointerEndCombo" Header="Tip end" HorizontalAlignment="Stretch"
+                                        AutomationProperties.AutomationId="EditorCalloutPointerEnd" SelectionChanged="OnCalloutPointerDetailChanged">
+                                        <ComboBoxItem Content="None" />
+                                        <ComboBoxItem Content="Arrow" />
+                                        <ComboBoxItem Content="Dot" />
+                                    </ComboBox>
+                                    <ComboBox x:Name="CalloutPointerStartCombo" Header="Bubble end" HorizontalAlignment="Stretch"
+                                        AutomationProperties.AutomationId="EditorCalloutPointerStart" SelectionChanged="OnCalloutPointerDetailChanged">
+                                        <ComboBoxItem Content="None" />
+                                        <ComboBoxItem Content="Arrow" />
+                                        <ComboBoxItem Content="Dot" />
+                                    </ComboBox>
+                                    <Slider x:Name="CalloutPointerLineWidthSlider" Header="Line width (0 follows font size)" Minimum="0" Maximum="40" StepFrequency="1"
+                                        AutomationProperties.AutomationId="EditorCalloutPointerLineWidth" AutomationProperties.Name="Line width"
+                                        PointerCaptureLost="OnTextStyleSliderPointerCaptureLost" PointerPressed="OnTextStyleSliderPointerPressed"
+                                        PointerReleased="OnTextStyleSliderPointerReleased" ValueChanged="OnCalloutPointerSliderChanged" />
+                                    <Slider x:Name="CalloutPointerTaperSlider" Header="Taper" Minimum="0" Maximum="100" StepFrequency="5"
+                                        AutomationProperties.AutomationId="EditorCalloutPointerTaper" AutomationProperties.Name="Taper"
+                                        PointerCaptureLost="OnTextStyleSliderPointerCaptureLost" PointerPressed="OnTextStyleSliderPointerPressed"
+                                        PointerReleased="OnTextStyleSliderPointerReleased" ValueChanged="OnCalloutPointerSliderChanged" />
+                                    <Slider x:Name="CalloutPointerBendSlider" Header="Bend" Minimum="-60" Maximum="60" StepFrequency="5"
+                                        AutomationProperties.AutomationId="EditorCalloutPointerBend" AutomationProperties.Name="Bend"
+                                        PointerCaptureLost="OnTextStyleSliderPointerCaptureLost" PointerPressed="OnTextStyleSliderPointerPressed"
+                                        PointerReleased="OnTextStyleSliderPointerReleased" ValueChanged="OnCalloutPointerSliderChanged" />
+                                    <Slider x:Name="CalloutPointerHeadSlider" Header="End size" Minimum="50" Maximum="300" StepFrequency="10"
+                                        AutomationProperties.AutomationId="EditorCalloutPointerHead" AutomationProperties.Name="End size"
+                                        PointerCaptureLost="OnTextStyleSliderPointerCaptureLost" PointerPressed="OnTextStyleSliderPointerPressed"
+                                        PointerReleased="OnTextStyleSliderPointerReleased" ValueChanged="OnCalloutPointerSliderChanged" />
+                                    <CheckBox x:Name="CalloutPointerMergedCheck" Content="Part of the bubble (fill and outline)"
+                                        AutomationProperties.AutomationId="EditorCalloutPointerMerged"
+                                        Checked="OnCalloutPointerDetailChanged" Unchecked="OnCalloutPointerDetailChanged" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
                     <Expander x:Name="TextDetailsExpander" Header="Fill and outline" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                               AutomationProperties.AutomationId="EditorTextDetails" AutomationProperties.Name="Fill and outline"
                               Padding="8,8,8,10">

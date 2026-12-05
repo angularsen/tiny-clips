@@ -40,8 +40,8 @@ public static class ScreenshotAnnotationHitTest
         {
             point = RotatableAnnotationGeometry.Rotate(point, new RectD(b.X, b.Y, b.Width, b.Height).Center, -ann.Rotation);
             var tips = ann.Points.Select(p => new PointD(p.X, p.Y)).ToArray();
-            return CalloutGeometry.Contains(new RectD(b.X, b.Y, b.Width, b.Height), tips,
-                ann.TextBoxStyle.CornerRadius, ann.PointerWidth, ann.CalloutShape, point, ann.TextBoxStyle.BorderWidth / 2 + 6);
+            return CalloutConnectorGeometry.Contains(new RectD(b.X, b.Y, b.Width, b.Height), tips, ann.TextBoxStyle,
+                ann.PointerWidth, ann.CalloutShape, ann.CalloutPointer, ann.FontSize, point, ann.TextBoxStyle.BorderWidth / 2 + 6);
         }
         if (ann.Tool is EditTool.Emoji or EditTool.Pointer || ann.IsRotated)
         {

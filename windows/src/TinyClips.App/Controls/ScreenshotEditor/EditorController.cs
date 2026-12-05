@@ -368,6 +368,9 @@ internal sealed class EditorController : IDisposable
     public TextBoxStyle TextBoxStyleDefault { get; private set; } = TextBoxStyle.Plain;
     public CalloutShape? TextShapeDefault { get; private set; }
     public double? CalloutPointerWidthOverride { get; private set; }
+    /// <summary>Pointer style for new callouts: the last one picked, on a callout or as the
+    /// Text tool's default, while this editor is open.</summary>
+    public CalloutPointerStyle CalloutPointerDefault { get; private set; } = CalloutPointerStyle.Wedge;
     public double CalloutPointerWidthDefault => CalloutPointerWidthOverride ?? CalloutAppearance.InitialPointerWidth(TextFontSize);
     public Color TextColorDefault { get; private set; } = Colors.Red;
 
@@ -1212,6 +1215,24 @@ internal sealed class EditorController : IDisposable
         AnnotationVisualInvalidated?.Invoke(this, ann);
     }
 
+    /// <summary>Sets the selected callout's pointer style (every arrow shares it), or the Text
+    /// tool's default for new callouts. Either way new callouts start with it.</summary>
+    public void SetCalloutPointerStyle(CalloutPointerStyle style)
+    {
+        style = style.Normalized();
+        if (SelectedAnnotation is not { Tool: EditTool.Callout } ann)
+        {
+            if (SelectedAnnotation is null && Tool == EditTool.Text && TextShapeDefault.HasValue)
+                CalloutPointerDefault = style;
+            return;
+        }
+        CalloutPointerDefault = style;
+        if (ann.CalloutPointer == style) return;
+        ann.CalloutPointer = style;
+        MarkDirty();
+        AnnotationVisualInvalidated?.Invoke(this, ann);
+    }
+
     public static double CounterRadius(double scale) => Math.Max(12, 22 * scale);
 
     /// <summary>
@@ -1980,6 +2001,7 @@ internal sealed class EditorController : IDisposable
         new AnnotationText(CalloutDraftText, TextFontFamily, TextFontSize, TextColorDefault, TextBold, TextItalic,
             TextUnderline, TextStrikethrough, TextBoxStyleDefault, shape, CalloutPointerWidthDefault,
             CalloutPointerWidthOverride.HasValue).ApplyTo(ann);
+        ann.CalloutPointer = CalloutPointerDefault;
         var tip = new PointD(tipPixel.X, tipPixel.Y);
         if (!CalloutLayout.TryPlaceWithTip(ann, tip, tip, _bitmap.PixelWidth, _bitmap.PixelHeight,
             CalloutTextMetrics.Measure, CalloutTextMetrics.NaturalWidth(ann), InteractiveCalloutFitBounds())) return null;
@@ -2075,6 +2097,7 @@ internal sealed class EditorController : IDisposable
             CalloutShape = text.Shape ?? CalloutShape.Rectangle,
         };
         text.ApplyTo(ann);
+        if (ann.Tool == EditTool.Callout) ann.CalloutPointer = CalloutPointerDefault;
         if (text.Shape.HasValue)
         {
             if (!CalloutLayout.TryPlace(ann, new(pixelPoint.X, pixelPoint.Y), _bitmap.PixelWidth, _bitmap.PixelHeight,
@@ -3942,8 +3965,8 @@ internal sealed class EditorController : IDisposable
     private static RectD CalloutVisualBounds(ScreenshotAnnotation ann)
     {
         var tips = ann.Points.Select(p => new PointD(p.X, p.Y)).ToArray();
-        return CalloutGeometry.VisualBounds(ToRectD(ann.Bounds), tips,
-            ann.TextBoxStyle.CornerRadius, ann.PointerWidth, ann.Rotation, ann.TextBoxStyle.BorderWidth, ann.CalloutShape);
+        return CalloutConnectorGeometry.VisualBounds(ToRectD(ann.Bounds), tips, ann.TextBoxStyle,
+            ann.PointerWidth, ann.CalloutShape, ann.CalloutPointer, ann.FontSize, ann.Rotation);
     }
 
     private bool CalloutFits(ScreenshotAnnotation ann)
