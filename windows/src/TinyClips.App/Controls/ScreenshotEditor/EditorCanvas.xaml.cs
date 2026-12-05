@@ -53,6 +53,9 @@ public sealed partial class EditorCanvas : UserControl
         // Arrows and lines hold their body and outline in one container, so the outline can
         // move behind the body for an outside stroke.
         public Canvas? Group;
+        // Callout connector pointers, filled with the bubble's outline color over the body.
+        public ShapesPath? Ink;
+        public SolidColorBrush? InkBrush;
     }
 
     private EditorController _controller = null!;
@@ -959,11 +962,14 @@ public sealed partial class EditorCanvas : UserControl
                     TextAlignment = TextAlignment.Center, IsTextScaleFactorEnabled = false };
                 var group = new Canvas { IsHitTestVisible = false };
                 group.RenderTransform = new RotateTransform();
+                var inkBrush = new SolidColorBrush();
+                var ink = new ShapesPath { Fill = inkBrush };
                 group.Children.Add(path);
+                group.Children.Add(ink);
                 group.Children.Add(text);
                 AnnotationLayer.Children.Add(group);
                 return new AnnotationVisual { Primary = path, Secondary = text, Group = group,
-                    FillBrush = fill, StrokeBrush = stroke, TextBrush = textBrush };
+                    FillBrush = fill, StrokeBrush = stroke, TextBrush = textBrush, Ink = ink, InkBrush = inkBrush };
             }
             case EditTool.Counter:
             {
@@ -1423,8 +1429,11 @@ public sealed partial class EditorCanvas : UserControl
         var tips = ann.Points.Select(p => new PointD(p.X, p.Y)).ToArray();
         var body = EditorController.ToRectD(b);
         var path = (ShapesPath)visual.Primary;
-        path.Data = CalloutXamlGeometry.Create(body, tips, ann.TextBoxStyle,
-            ann.PointerWidth, ann.CalloutShape, scale, offX, offY);
+        var drawing = CalloutConnectorGeometry.Drawing(body, tips, ann.TextBoxStyle, ann.PointerWidth,
+            ann.CalloutShape, ann.CalloutPointer, ann.FontSize);
+        path.Data = CalloutXamlGeometry.Body(drawing, scale, offX, offY);
+        visual.Ink!.Data = CalloutXamlGeometry.Ink(drawing, scale, offX, offY);
+        visual.InkBrush!.Color = CalloutPointerStyle.InkColor(ann.TextBoxStyle);
         path.StrokeThickness = ann.TextBoxStyle.BorderWidth * scale;
         visual.FillBrush!.Color = ann.TextBoxStyle.BackgroundColor;
         visual.StrokeBrush!.Color = ann.TextBoxStyle.BorderColor;

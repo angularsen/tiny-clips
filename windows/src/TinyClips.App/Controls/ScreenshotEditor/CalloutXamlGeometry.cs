@@ -9,21 +9,24 @@ namespace TinyClips.App.ScreenshotEditor;
 
 internal static class CalloutXamlGeometry
 {
+    /// <summary>The classic wedge callout body (used where no pointer style applies).</summary>
     public static PathGeometry Create(RectD body, IReadOnlyList<PointD> tips, TextBoxStyle style, double width, CalloutShape shape,
-        double scale = 1, double offsetX = 0, double offsetY = 0)
+        double scale = 1, double offsetX = 0, double offsetY = 0) =>
+        Body(CalloutConnectorGeometry.Drawing(body, tips, style, width, shape, CalloutPointerStyle.Wedge, 0), scale, offsetX, offsetY);
+
+    public static PathGeometry Body(CalloutDrawing drawing, double scale = 1, double offsetX = 0, double offsetY = 0)
     {
         Point Place(PointD p) => new(p.X * scale + offsetX, p.Y * scale + offsetY);
-        var contours = CalloutGeometry.Contours(body, tips, style.CornerRadius, width, shape);
-        if (CalloutWin2DGeometry.NeedsOutline(body, tips, style.CornerRadius, width, shape))
+        if (drawing.MergeBody)
         {
-            // Overlapping arrows: XAML has no geometry union, so merge with Win2D and copy the result.
-            using var merged = CalloutWin2DGeometry.Create(CanvasDevice.GetSharedDevice(), contours, outline: true);
+            // Overlapping pointers: XAML has no geometry union, so merge with Win2D and copy the result.
+            using var merged = CalloutWin2DGeometry.Body(CanvasDevice.GetSharedDevice(), drawing);
             var receiver = new XamlPathReceiver(v => Place(new PointD(v.X, v.Y)), scale);
             merged.SendPathTo(receiver);
             return receiver.Geometry;
         }
         var geometry = new PathGeometry { FillRule = FillRule.Nonzero };
-        foreach (var contour in contours)
+        foreach (var contour in drawing.Body)
         {
             var figure = new PathFigure { StartPoint = Place(contour.Start), IsClosed = true, IsFilled = true };
             foreach (var segment in contour.Segments)
@@ -37,6 +40,20 @@ internal static class CalloutXamlGeometry
                 else
                     figure.Segments.Add(new LineSegment { Point = end });
             }
+            geometry.Figures.Add(figure);
+        }
+        return geometry;
+    }
+
+    /// <summary>Connector polygons, filled with the ink color over the body.</summary>
+    public static PathGeometry Ink(CalloutDrawing drawing, double scale = 1, double offsetX = 0, double offsetY = 0)
+    {
+        Point Place(PointD p) => new(p.X * scale + offsetX, p.Y * scale + offsetY);
+        var geometry = new PathGeometry { FillRule = FillRule.Nonzero };
+        foreach (var polygon in drawing.Ink)
+        {
+            var figure = new PathFigure { StartPoint = Place(polygon[0]), IsClosed = true, IsFilled = true };
+            for (var i = 1; i < polygon.Length; i++) figure.Segments.Add(new LineSegment { Point = Place(polygon[i]) });
             geometry.Figures.Add(figure);
         }
         return geometry;

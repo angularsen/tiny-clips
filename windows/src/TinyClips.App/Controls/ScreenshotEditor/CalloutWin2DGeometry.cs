@@ -36,7 +36,23 @@ internal static class CalloutWin2DGeometry
         return merged;
     }
 
-    /// <summary>True when the contours need merging: two or more arrows that draw.</summary>
-    public static bool NeedsOutline(RectD body, IReadOnlyList<PointD> tips, double radius, double width, CalloutShape shape) =>
-        tips.Count(t => CalloutGeometry.HasPointer(body, t, radius, width, shape)) > 1;
+    /// <summary>The body of a callout drawing, merged into one outline when its contours overlap.</summary>
+    public static CanvasGeometry Body(ICanvasResourceCreator resources, CalloutDrawing drawing) =>
+        Create(resources, drawing.Body, drawing.MergeBody);
+
+    /// <summary>Connector polygons as one nonzero geometry (they are all wound the same way).</summary>
+    public static CanvasGeometry? Ink(ICanvasResourceCreator resources, CalloutDrawing drawing)
+    {
+        if (drawing.Ink.Count == 0) return null;
+        using var builder = new CanvasPathBuilder(resources);
+        builder.SetFilledRegionDetermination(CanvasFilledRegionDetermination.Winding);
+        foreach (var polygon in drawing.Ink)
+        {
+            builder.BeginFigure(new Vector2((float)polygon[0].X, (float)polygon[0].Y));
+            for (var i = 1; i < polygon.Length; i++)
+                builder.AddLine(new Vector2((float)polygon[i].X, (float)polygon[i].Y));
+            builder.EndFigure(CanvasFigureLoop.Closed);
+        }
+        return CanvasGeometry.CreatePath(builder);
+    }
 }

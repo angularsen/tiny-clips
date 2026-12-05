@@ -14,15 +14,20 @@ internal static class CalloutPainter
     {
         var b = new RectD(a.Bounds.X, a.Bounds.Y, a.Bounds.Width, a.Bounds.Height);
         var tips = a.Points.Select(p => new PointD(p.X, p.Y)).ToArray();
-        var radius = a.TextBoxStyle.CornerRadius;
-        using var geometry = CalloutWin2DGeometry.Create(ds,
-            CalloutGeometry.Contours(b, tips, radius, a.PointerWidth, a.CalloutShape),
-            CalloutWin2DGeometry.NeedsOutline(b, tips, radius, a.PointerWidth, a.CalloutShape));
-        ds.FillGeometry(geometry, a.TextBoxStyle.BackgroundColor);
-        if (a.TextBoxStyle.BorderWidth > 0 && a.TextBoxStyle.BorderColor.A > 0)
+        var drawing = CalloutConnectorGeometry.Drawing(b, tips, a.TextBoxStyle, a.PointerWidth, a.CalloutShape,
+            a.CalloutPointer ?? CalloutPointerStyle.Wedge, a.FontSize);
+        using (var geometry = CalloutWin2DGeometry.Body(ds, drawing))
         {
-            using var stroke = new CanvasStrokeStyle { LineJoin = CanvasLineJoin.Round };
-            ds.DrawGeometry(geometry, a.TextBoxStyle.BorderColor, (float)a.TextBoxStyle.BorderWidth, stroke);
+            ds.FillGeometry(geometry, a.TextBoxStyle.BackgroundColor);
+            if (a.TextBoxStyle.BorderWidth > 0 && a.TextBoxStyle.BorderColor.A > 0)
+            {
+                using var stroke = new CanvasStrokeStyle { LineJoin = CanvasLineJoin.Round };
+                ds.DrawGeometry(geometry, a.TextBoxStyle.BorderColor, (float)a.TextBoxStyle.BorderWidth, stroke);
+            }
+        }
+        using (var ink = CalloutWin2DGeometry.Ink(ds, drawing))
+        {
+            if (ink is not null) ds.FillGeometry(ink, CalloutPointerStyle.InkColor(a.TextBoxStyle));
         }
 
         var area = a.CalloutInk.Apply(CalloutGeometry.TextArea(b, a.CalloutShape, a.TextBoxStyle));
