@@ -45,7 +45,7 @@ public sealed class CalloutConversionTests
         Assert.Single(text.Points);
         text.RestoreSnapshot(history.Undo());
         Assert.Equal(CalloutShape.Oval, text.TextShape);
-        Assert.Equal(0, text.TextBoxStyle.BorderWidth);
+        Assert.Equal(1, text.TextBoxStyle.BorderWidth);
         text.RestoreSnapshot(history.Redo());
         Assert.Equal(CalloutShape.Thought, text.TextShape);
         Assert.Equal(TextStyleOverrides.Foreground, text.TextBoxStyle.Overrides);

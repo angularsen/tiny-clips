@@ -34,7 +34,6 @@ public enum CalloutPointerPreset
     Line,
     Dashed,
     Dotted,
-    Block,
     Custom,
 }
 
@@ -42,8 +41,8 @@ public enum CalloutPointerPreset
 /// A callout's pointer style, shared by all of its arrows. <see cref="Width"/> is the connector's
 /// line width in source-image pixels, or 0 to follow the font size. <see cref="Taper"/> thins the
 /// line toward the bubble (0 = even, 1 = a point). <see cref="Bend"/> curves it as the arrow
-/// tool's bend does. <see cref="Merged"/> makes the connector part of the bubble, filled and
-/// outlined with it; otherwise it is drawn in the bubble's outline color.
+/// tool's bend does. <see cref="Merged"/> (the presets' default) makes the connector part of the
+/// bubble, filled and outlined with it; otherwise it is drawn in the bubble's outline color.
 /// </summary>
 public readonly record struct CalloutPointerStyle(
     CalloutPointerKind Kind,
@@ -63,14 +62,13 @@ public readonly record struct CalloutPointerStyle(
 
     public static readonly CalloutPointerStyle Wedge = new(CalloutPointerKind.Wedge, CalloutLineDash.Solid, CalloutLineEnd.None, CalloutLineEnd.None, 0, 0, 0, 1, false);
     public static readonly CalloutPointerStyle Arrow = Connector(CalloutLineDash.Solid, CalloutLineEnd.Arrow);
-    public static readonly CalloutPointerStyle Tapered = Connector(CalloutLineDash.Solid, CalloutLineEnd.Arrow) with { Taper = 0.6, HeadScale = 1.7 };
-    public static readonly CalloutPointerStyle Line = Connector(CalloutLineDash.Solid, CalloutLineEnd.None);
+    public static readonly CalloutPointerStyle Tapered = Connector(CalloutLineDash.Solid, CalloutLineEnd.Arrow) with { Taper = 0.6, HeadScale = 1.15 };
+    public static readonly CalloutPointerStyle Line = Connector(CalloutLineDash.Solid, CalloutLineEnd.Dot);
     public static readonly CalloutPointerStyle Dashed = Connector(CalloutLineDash.Dashed, CalloutLineEnd.Arrow);
-    public static readonly CalloutPointerStyle Dotted = Connector(CalloutLineDash.Dotted, CalloutLineEnd.Dot) with { HeadScale = 1 };
-    public static readonly CalloutPointerStyle Block = Connector(CalloutLineDash.Solid, CalloutLineEnd.Arrow) with { Merged = true, HeadScale = 1 };
+    public static readonly CalloutPointerStyle Dotted = Connector(CalloutLineDash.Dotted, CalloutLineEnd.Dot);
 
     private static CalloutPointerStyle Connector(CalloutLineDash dash, CalloutLineEnd end) =>
-        new(CalloutPointerKind.Connector, dash, CalloutLineEnd.None, end, 0, 0, 0, 1.5, false);
+        new(CalloutPointerKind.Connector, dash, CalloutLineEnd.None, end, 0, 0, 0, 1, true);
 
     public static CalloutPointerStyle For(CalloutPointerPreset preset) => preset switch
     {
@@ -79,7 +77,6 @@ public readonly record struct CalloutPointerStyle(
         CalloutPointerPreset.Line => Line,
         CalloutPointerPreset.Dashed => Dashed,
         CalloutPointerPreset.Dotted => Dotted,
-        CalloutPointerPreset.Block => Block,
         _ => Wedge,
     };
 

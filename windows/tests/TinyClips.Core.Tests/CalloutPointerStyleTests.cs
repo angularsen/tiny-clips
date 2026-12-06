@@ -46,7 +46,7 @@ public sealed class CalloutPointerStyleTests
     public void ArrowStartsOnTheOutlineAndEndsInAHeadAtTheTip()
     {
         var tip = new PointD(200, 400);
-        var drawing = CalloutConnectorGeometry.Drawing(Body, [tip], Style, 24, CalloutShape.Rectangle, CalloutPointerStyle.Arrow, 28);
+        var drawing = CalloutConnectorGeometry.Drawing(Body, [tip], Style, 24, CalloutShape.Rectangle, CalloutPointerStyle.Arrow with { Merged = false }, 28);
         Assert.False(drawing.MergeBody);
         // The body has no wedge.
         Assert.Equal(CalloutGeometry.Contours(Body, Array.Empty<PointD>(), 10, 24, CalloutShape.Rectangle)[0].Segments,
@@ -71,10 +71,10 @@ public sealed class CalloutPointerStyleTests
     }
 
     [Fact]
-    public void BlockArrowMergesIntoTheBody()
+    public void PresetArrowsMergeIntoTheBody()
     {
         var drawing = CalloutConnectorGeometry.Drawing(Body, [new PointD(200, 400)], Style, 24, CalloutShape.Rectangle,
-            CalloutPointerStyle.Block, 28);
+            CalloutPointerStyle.Arrow, 28);
         Assert.True(drawing.MergeBody);
         Assert.Empty(drawing.Ink);
         Assert.True(drawing.Body.Count > 1);
