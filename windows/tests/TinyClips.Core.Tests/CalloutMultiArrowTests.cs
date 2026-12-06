@@ -21,16 +21,17 @@ public sealed class CalloutMultiArrowTests
     }
 
     [Fact]
-    public void TipsOnOneEdgeAreWalkedClockwiseWithTheirFullBases()
+    public void TipsOnOneEdgeAreWalkedClockwiseWithAGapBetweenTheirBases()
     {
-        // Listed right-to-left on purpose; the bases overlap and both keep their full width.
+        // Listed right-to-left on purpose; bases that would overlap are pushed apart evenly,
+        // keeping their full width and half a base between them.
         PointD[] tips = [new(110, -50), new(100, -50)];
         var path = CalloutGeometry.BuildPath(Body, tips, 6, 24);
         Assert.True(IndexOf(path, tips[1]) < IndexOf(path, tips[0]));
-        Assert.Equal(new PointD(88, 0), path.Segments[IndexOf(path, tips[1]) - 1].End);
-        Assert.Equal(new PointD(98, 0), path.Segments[IndexOf(path, tips[0]) - 1].End);
-        // The overlap is still inside the shape for hit testing.
-        Assert.True(CalloutGeometry.Contains(Body, tips, 6, 24, CalloutShape.Rectangle, new PointD(105, -5), 0));
+        Assert.Equal(75, path.Segments[IndexOf(path, tips[1]) - 1].End.X, 6);
+        Assert.Equal(99, path.Segments[IndexOf(path, tips[1]) + 1].End.X, 6);
+        Assert.Equal(111, path.Segments[IndexOf(path, tips[0]) - 1].End.X, 6);
+        Assert.True(CalloutGeometry.Contains(Body, tips, 6, 24, CalloutShape.Rectangle, new PointD(105, -5), 0) is false, "the gap between the wedges is not filled");
     }
 
     [Fact]

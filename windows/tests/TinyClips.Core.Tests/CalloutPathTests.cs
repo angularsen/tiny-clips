@@ -49,6 +49,34 @@ public sealed class CalloutPathTests
         }
     }
 
+    [Theory]
+    [InlineData(6)]
+    [InlineData(0)]
+    public void WedgesAimedPastTheSameCornerKeepAGapBetweenTheirBases(double radius)
+    {
+        // Like the screenshot: three targets up and to the right of the bubble.
+        var body = new RectD(0, 100, 160, 40);
+        PointD[] tips = [new(180, 0), new(260, 60), new(480, 80)];
+        var path = CalloutGeometry.BuildPath(body, tips, radius, 24);
+        var points = path.Segments.Select(s => s.End).Prepend(path.Start).ToList();
+        var bases = tips.Select(tip =>
+        {
+            var i = points.IndexOf(tip);
+            return (First: points[i - 1], Second: points[i + 1]);
+        }).ToList();
+        for (var i = 0; i < bases.Count; i++)
+        for (var j = 0; j < bases.Count; j++)
+        {
+            if (i == j) continue;
+            // Every base corner of one wedge is clear of the other's base.
+            foreach (var p in new[] { bases[i].First, bases[i].Second })
+            {
+                var mid = new PointD((bases[j].First.X + bases[j].Second.X) / 2, (bases[j].First.Y + bases[j].Second.Y) / 2);
+                Assert.True(RotatableAnnotationGeometry.Distance(p, mid) > 12 + 4, $"wedge {i} touches wedge {j}");
+            }
+        }
+    }
+
     [Fact]
     public void PointerThatFillsTheStraightEdgeOfAFractionalBodyStillAttaches()
     {
