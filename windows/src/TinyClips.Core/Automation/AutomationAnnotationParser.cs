@@ -30,9 +30,16 @@ public static class AutomationAnnotationParser
     {
         "type", "bounds", "points", "text", "color", "textColor", "fillColor", "lineWidth",
         "fontSize", "redactionLevel", "redactionStyle", "emoji", "pointerStyle", "opacity", "shadow",
-        "pointerWidth", "cornerRadius", "padding", "calloutShape", "zoom", "glassOptics",
+        "pointerWidth", "cornerRadius", "padding", "calloutShape", "zoom", "glassOptics", "calloutPointer",
         "starPoints", "starInnerRatio", "polygonSides",
         "starPoints", "starInnerRatio", "polygonSides",
+    };
+
+    public const int MaximumCalloutTips = 16;
+
+    private static readonly HashSet<string> CalloutPointerKeys = new(StringComparer.Ordinal)
+    {
+        "preset", "line", "tipEnd", "bubbleEnd", "width", "taper", "bend", "endSize", "partOfBubble",
     };
 
     private static readonly string[] RectKeys = ["x", "y", "width", "height"];
@@ -180,6 +187,13 @@ public static class AutomationAnnotationParser
         if (tool != EditTool.Callout && (obj["pointerWidth"] is not null || obj["padding"] is not null))
         {
             throw Invalid($"{path}.pointerWidth and padding are only used by callout.");
+        }
+        var calloutPointer = CalloutPointerStyle.Wedge;
+        if (obj["calloutPointer"] is { } pointerNode)
+        {
+            if (tool != EditTool.Callout) throw Invalid($"{path}.calloutPointer is only used by callout.");
+            if (calloutShape == CalloutShape.Thought) throw Invalid($"{path}.calloutPointer is not used by thought callouts.");
+            calloutPointer = ParseCalloutPointer(pointerNode, $"{path}.calloutPointer");
         }
         var text = OptionalString(obj, "text", path);
         var emoji = OptionalString(obj, "emoji", path);
@@ -343,9 +357,9 @@ public static class AutomationAnnotationParser
                 {
                     throw Invalid($"{path}.text is required for callout annotations.");
                 }
-                if (points.Count != 1)
+                if (points.Count is < 1 or > MaximumCalloutTips)
                 {
-                    throw Invalid($"{path}.points must contain exactly one pointer tip.");
+                    throw Invalid($"{path}.points must contain 1 to {MaximumCalloutTips} pointer tips.");
                 }
                 foreach (var key in new[] { "emoji", "redactionLevel", "redactionStyle" })
                 {
@@ -358,6 +372,12 @@ public static class AutomationAnnotationParser
                 annotation.CalloutShape = calloutShape;
                 annotation.FontSize = fontSize ?? DefaultFontSize;
                 var starter = CalloutAppearance.Starter(calloutShape, CalloutAppearance.AgentKey, annotation.FontSize);
+                // The wire defaults predate the editor's 1 px starter outline: rectangle and oval
+                // callouts have no visible outline unless lineWidth asks for one.
+                if (calloutShape != CalloutShape.Thought)
+                {
+                    starter.Style = starter.Style with { BorderColor = Color.FromArgb(255, 255, 255, 255), BorderWidth = 0 };
+                }
                 annotation.Color = textColor ?? starter.TextColor;
                 annotation.PointerWidth = pointerWidth ?? 24;
                 annotation.HasExplicitCalloutPointerWidth = pointerWidth.HasValue;
@@ -379,7 +399,8 @@ public static class AutomationAnnotationParser
                     CornerRadius = cornerRadius ?? 6,
                     Overrides = overrides,
                 };
-                annotation.Points.Add(points[0]);
+                annotation.Points.AddRange(points);
+                annotation.CalloutPointer = calloutPointer;
                 if (bounds.Width <= CalloutGeometry.BodyExtent(0, calloutShape, annotation.TextBoxStyle))
                 {
                     throw Invalid($"{path}.bounds is too narrow for the callout padding and outline.");
@@ -544,6 +565,60 @@ public static class AutomationAnnotationParser
         }
 
         return points;
+    }
+
+    /// <summary>A preset name, or an object with an optional preset and the details to change.</summary>
+    private static CalloutPointerStyle ParseCalloutPointer(JsonNode node, string path)
+    {
+        static CalloutPointerStyle Preset(string? name, string path) => name switch
+        {
+            null or "wedge" => CalloutPointerStyle.Wedge,
+            "arrow" => CalloutPointerStyle.Arrow,
+            "tapered" => CalloutPointerStyle.Tapered,
+            "line" => CalloutPointerStyle.Line,
+            "dashed" => CalloutPointerStyle.Dashed,
+            "dotted" => CalloutPointerStyle.Dotted,
+            _ => throw Invalid($"{path} must be wedge, arrow, tapered, line, dashed, or dotted."),
+        };
+        if (node is JsonValue value && value.TryGetValue<string>(out var name)) return Preset(name, path);
+        if (node is not JsonObject obj) throw Invalid($"{path} must be a preset name or an object.");
+        foreach (var key in obj.Select(p => p.Key))
+        {
+            if (!CalloutPointerKeys.Contains(key)) throw Invalid($"{path}.{key} is not supported.");
+        }
+        var style = Preset(OptionalString(obj, "preset", path), $"{path}.preset");
+        var details = obj.Select(p => p.Key).Any(k => k != "preset");
+        if (details && style.Kind == CalloutPointerKind.Wedge)
+        {
+            // Details describe a line, so they start from the plain line.
+            style = CalloutPointerStyle.Line with { End = CalloutLineEnd.None };
+        }
+        static CalloutLineEnd End(string? name, CalloutLineEnd fallback, string path) => name switch
+        {
+            null => fallback,
+            "none" => CalloutLineEnd.None,
+            "arrow" => CalloutLineEnd.Arrow,
+            "dot" => CalloutLineEnd.Dot,
+            _ => throw Invalid($"{path} must be none, arrow, or dot."),
+        };
+        return (style with
+        {
+            Dash = OptionalString(obj, "line", path) switch
+            {
+                null => style.Dash,
+                "solid" => CalloutLineDash.Solid,
+                "dashed" => CalloutLineDash.Dashed,
+                "dotted" => CalloutLineDash.Dotted,
+                _ => throw Invalid($"{path}.line must be solid, dashed, or dotted."),
+            },
+            End = End(OptionalString(obj, "tipEnd", path), style.End, $"{path}.tipEnd"),
+            Start = End(OptionalString(obj, "bubbleEnd", path), style.Start, $"{path}.bubbleEnd"),
+            Width = OptionalNumber(obj, "width", path, 0, CalloutPointerStyle.MaximumWidth) ?? style.Width,
+            Taper = OptionalNumber(obj, "taper", path, 0, 1) ?? style.Taper,
+            Bend = OptionalNumber(obj, "bend", path, -CalloutPointerStyle.MaximumBend, CalloutPointerStyle.MaximumBend) ?? style.Bend,
+            HeadScale = OptionalNumber(obj, "endSize", path, CalloutPointerStyle.MinimumHeadScale, CalloutPointerStyle.MaximumHeadScale) ?? style.HeadScale,
+            Merged = OptionalBool(obj, "partOfBubble", path) ?? style.Merged,
+        }).Normalized();
     }
 
     private static double RequiredNumber(JsonObject obj, string name, string path)

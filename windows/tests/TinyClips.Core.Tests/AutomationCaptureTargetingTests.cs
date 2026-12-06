@@ -264,6 +264,30 @@ public sealed class AutomationCaptureTargetingTests
     }
 
     [Fact]
+    public void Annotations_MapCalloutTipsAndPointerStyles()
+    {
+        var parsed = Parse("""
+            [
+              {"type":"callout","bounds":{"x":10,"y":10,"width":100,"height":20},"points":[{"x":30,"y":80},{"x":90,"y":80}],"text":"Both"},
+              {"type":"callout","bounds":{"x":10,"y":10,"width":100,"height":20},"points":[{"x":30,"y":80}],"text":"A","calloutPointer":"dashed"},
+              {"type":"callout","calloutShape":"oval","bounds":{"x":10,"y":10,"width":100,"height":20},"points":[{"x":30,"y":80}],"text":"B",
+               "calloutPointer":{"preset":"arrow","line":"dotted","bubbleEnd":"dot","width":6,"taper":0.5,"bend":-0.3,"endSize":2,"partOfBubble":false}},
+              {"type":"callout","bounds":{"x":10,"y":10,"width":100,"height":20},"points":[{"x":30,"y":80}],"text":"C","calloutPointer":{"tipEnd":"arrow"}}
+            ]
+            """);
+        Assert.Equal([new(30, 80), new(90, 80)], parsed[0].Points);
+        Assert.Equal(CalloutPointerStyle.Wedge, parsed[0].CalloutPointer);
+        Assert.Equal(CalloutPointerStyle.Dashed, parsed[1].CalloutPointer);
+        Assert.Equal(CalloutPointerStyle.Arrow with
+        {
+            Dash = CalloutLineDash.Dotted, Start = CalloutLineEnd.Dot, Width = 6, Taper = 0.5, Bend = -0.3, HeadScale = 2, Merged = false,
+        }, parsed[2].CalloutPointer);
+        // Details without a preset start from a plain line.
+        Assert.Equal(CalloutPointerStyle.Line with { End = CalloutLineEnd.Arrow }, parsed[3].CalloutPointer);
+        Assert.Equal(parsed[1].CalloutPointer, parsed[1].CaptureSnapshot().CalloutPointer);
+    }
+
+    [Fact]
     public void Annotations_MapCalloutDefaultsAndSourcePixelOverrides()
     {
         var parsed = Parse("""
@@ -444,7 +468,14 @@ public sealed class AutomationCaptureTargetingTests
     [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"points":[{"x":1,"y":1}]}]""")]
     [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":" ","points":[{"x":1,"y":1}]}]""")]
     [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a"}]""")]
-    [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","points":[{"x":1,"y":1},{"x":2,"y":2}]}]""")]
+    [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","points":[{"x":1,"y":1},{"x":1,"y":1},{"x":1,"y":1},{"x":1,"y":1},{"x":1,"y":1},{"x":1,"y":1},{"x":1,"y":1},{"x":1,"y":1},{"x":1,"y":1},{"x":1,"y":1},{"x":1,"y":1},{"x":1,"y":1},{"x":1,"y":1},{"x":1,"y":1},{"x":1,"y":1},{"x":1,"y":1},{"x":1,"y":1}]}]""")]
+    [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","points":[{"x":1,"y":1}],"calloutPointer":"zigzag"}]""")]
+    [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","points":[{"x":1,"y":1}],"calloutPointer":1}]""")]
+    [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","points":[{"x":1,"y":1}],"calloutPointer":{"color":"red"}}]""")]
+    [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","points":[{"x":1,"y":1}],"calloutPointer":{"width":41}}]""")]
+    [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","points":[{"x":1,"y":1}],"calloutPointer":{"tipEnd":"square"}}]""")]
+    [InlineData("""[{"type":"callout","calloutShape":"thought","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","points":[{"x":1,"y":1}],"calloutPointer":"arrow"}]""")]
+    [InlineData("""[{"type":"text","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","calloutPointer":"arrow"}]""")]
     [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","points":[{"x":1,"y":1}],"pointerWidth":501}]""")]
     [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","points":[{"x":1,"y":1}],"padding":-1}]""")]
     [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","points":[{"x":1,"y":1}],"cornerRadius":501}]""")]
