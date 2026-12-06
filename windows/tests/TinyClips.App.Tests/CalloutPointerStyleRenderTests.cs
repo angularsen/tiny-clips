@@ -18,7 +18,7 @@ public sealed class CalloutPointerStyleRenderTests
     {
         var body = new RectD(200, 100, 200, 80);
         var tip = new PointD(300, 330);
-        using var target = Render(body, tip, CalloutPointerStyle.Arrow, TextBoxPreset.Outline);
+        using var target = Render(body, tip, CalloutPointerStyle.Arrow with { Merged = false }, TextBoxPreset.Outline);
         // Halfway down the connector is the outline color; beside it is the background.
         Assert.Equal(Key, target.GetPixelColors(300, 250, 1, 1)[0]);
         Assert.Equal(Black, target.GetPixelColors(320, 250, 1, 1)[0]);
@@ -27,11 +27,11 @@ public sealed class CalloutPointerStyleRenderTests
     }
 
     [Fact]
-    public void BlockArrowIsFilledWithTheBubbleAndOutlinedOnce()
+    public void ArrowIsFilledWithTheBubbleAndOutlinedOnce()
     {
         var body = new RectD(200, 100, 200, 80);
         var tip = new PointD(300, 330);
-        using var target = Render(body, tip, CalloutPointerStyle.Block, TextBoxPreset.Outline);
+        using var target = Render(body, tip, CalloutPointerStyle.Arrow, TextBoxPreset.Outline);
         // Inside the shaft is the bubble fill, and so is where the shaft joins the bubble: no
         // border runs across the join.
         Assert.Equal(White, target.GetPixelColors(300, 240, 1, 1)[0]);

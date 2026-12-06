@@ -353,6 +353,9 @@
                                     <ComboBoxItem Content="Line" />
                                 </ComboBox>
                                 <StackPanel x:Name="CalloutPointerLineOptions" Spacing="10">
+                                    <CheckBox x:Name="CalloutPointerMergedCheck" Content="Part of the bubble (fill and outline)"
+                                        AutomationProperties.AutomationId="EditorCalloutPointerMerged"
+                                        Checked="OnCalloutPointerDetailChanged" Unchecked="OnCalloutPointerDetailChanged" />
                                     <ComboBox x:Name="CalloutPointerDashCombo" Header="Line" HorizontalAlignment="Stretch"
                                         AutomationProperties.AutomationId="EditorCalloutPointerDash" SelectionChanged="OnCalloutPointerDetailChanged">
                                         <ComboBoxItem Content="Solid" />
@@ -387,9 +390,6 @@
                                         AutomationProperties.AutomationId="EditorCalloutPointerHead" AutomationProperties.Name="End size"
                                         PointerCaptureLost="OnTextStyleSliderPointerCaptureLost" PointerPressed="OnTextStyleSliderPointerPressed"
                                         PointerReleased="OnTextStyleSliderPointerReleased" ValueChanged="OnCalloutPointerSliderChanged" />
-                                    <CheckBox x:Name="CalloutPointerMergedCheck" Content="Part of the bubble (fill and outline)"
-                                        AutomationProperties.AutomationId="EditorCalloutPointerMerged"
-                                        Checked="OnCalloutPointerDetailChanged" Unchecked="OnCalloutPointerDetailChanged" />
                                 </StackPanel>
                             </StackPanel>
                         </Expander>

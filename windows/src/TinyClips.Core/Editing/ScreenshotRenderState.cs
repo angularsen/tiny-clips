@@ -117,9 +117,9 @@ public readonly record struct TextBoxStyle(
         return preset switch
         {
             TextBoxPreset.Plain => (Plain, key),
-            TextBoxPreset.Solid => (new(preset, key, white, 0, padding, radius), ContrastTextColor(key, fontSize)),
+            TextBoxPreset.Solid => (new(preset, key, Ink, 1, padding, radius), ContrastTextColor(key, fontSize)),
             TextBoxPreset.Outline => (new(preset, white, key, 3, padding, radius), Ink),
-            TextBoxPreset.Dark => (new(preset, Ink, white, 0, padding, radius), white),
+            TextBoxPreset.Dark => (new(preset, Ink, white, 1, padding, radius), white),
             TextBoxPreset.Light => (new(preset, white, Color.FromArgb(255, 138, 143, 152), 1, padding, radius), Ink),
             _ => throw new ArgumentOutOfRangeException(nameof(preset)),
         };

@@ -20,9 +20,9 @@ public sealed class CalloutAppearanceTests
         var (style, text) = TextBoxStyle.Resolve(preset, Key, size);
         var expected = preset switch
         {
-            TextBoxPreset.Solid => (OpaqueKey, White, 0d, TextBoxStyle.Ink),
+            TextBoxPreset.Solid => (OpaqueKey, TextBoxStyle.Ink, 1d, TextBoxStyle.Ink),
             TextBoxPreset.Outline => (White, OpaqueKey, 3d, TextBoxStyle.Ink),
-            TextBoxPreset.Dark => (TextBoxStyle.Ink, White, 0d, White),
+            TextBoxPreset.Dark => (TextBoxStyle.Ink, White, 1d, White),
             _ => (White, Color.FromArgb(255, 138, 143, 152), 1d, TextBoxStyle.Ink),
         };
         Assert.Equal(expected, (style.BackgroundColor, style.BorderColor, style.BorderWidth, text));

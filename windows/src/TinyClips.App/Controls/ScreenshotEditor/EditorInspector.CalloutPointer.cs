@@ -16,7 +16,6 @@ public sealed partial class EditorInspector
         (CalloutPointerPreset.Wedge, "Wedge"),
         (CalloutPointerPreset.Arrow, "Arrow"),
         (CalloutPointerPreset.Tapered, "Tapered arrow"),
-        (CalloutPointerPreset.Block, "Block arrow"),
         (CalloutPointerPreset.Line, "Line"),
         (CalloutPointerPreset.Dashed, "Dashed arrow"),
         (CalloutPointerPreset.Dotted, "Dotted line"),
