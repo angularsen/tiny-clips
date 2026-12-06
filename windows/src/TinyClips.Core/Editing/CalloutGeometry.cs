@@ -307,42 +307,197 @@ public static class CalloutGeometry
     public static CalloutPath BuildPath(RectD body, IReadOnlyList<PointD> tips, double cornerRadius, double pointerWidth)
     {
         var radius = Math.Clamp(cornerRadius, 0, Math.Min(body.Width, body.Height) / 2);
-        var attachments = new List<(CalloutAttachment Attachment, PointD Tip)>();
+        var outline = new RoundedOutline(body, radius);
+        // Each wedge's base is centred on the outline point nearest its tip and follows the
+        // outline, so it slides smoothly around a corner instead of jumping to the next edge.
+        var half = Math.Min(pointerWidth / 2, outline.Length / 8);
+        var wedges = new List<(double From, PointD Tip)>();
         foreach (var tip in tips)
         {
-            if (Attachment(body, tip, radius, pointerWidth) is { } attachment) attachments.Add((attachment, tip));
-        }
-        var segments = new List<CalloutPathSegment>();
-        void Line(PointD point) => segments.Add(new(point));
-        void Corner(PointD control, PointD end) => segments.Add(new(end, control));
-        void Edge(CalloutEdge edge, PointD end)
-        {
-            // Pointers on one edge are walked clockwise. Overlapping pointers make the contour
-            // cross itself; that still fills correctly with the nonzero rule, and renderers merge
-            // it into one outline (see the Windows CalloutWin2DGeometry) so no border runs inside.
-            foreach (var (a, tip) in attachments.Where(x => x.Attachment.Edge == edge)
-                         .OrderBy(x => Along(edge, x.Attachment.First)))
-            {
-                Line(a.First);
-                Line(tip);
-                Line(a.Second);
-            }
-            Line(end);
+            if (Attachment(body, tip, radius, pointerWidth) is not null)
+                wedges.Add((outline.Nearest(tip) - half, tip));
         }
 
-        var left = body.X;
-        var top = body.Y;
-        var right = left + body.Width;
-        var bottom = top + body.Height;
-        Edge(CalloutEdge.Top, new(right - radius, top));
-        Corner(new(right, top), new(right, top + radius));
-        Edge(CalloutEdge.Right, new(right, bottom - radius));
-        Corner(new(right, bottom), new(right - radius, bottom));
-        Edge(CalloutEdge.Bottom, new(left + radius, bottom));
-        Corner(new(left, bottom), new(left, bottom - radius));
-        Edge(CalloutEdge.Left, new(left, top + radius));
-        Corner(new(left, top), new(left + radius, top));
-        return new CalloutPath(new(left + radius, top), segments);
+        // Start on the outline outside every base, so closing the contour never runs across one.
+        var start = 0.0;
+        foreach (var candidate in wedges.Select(w => w.From + 2 * half).Prepend(0))
+        {
+            if (wedges.All(w => !outline.Within(candidate, w.From, w.From + 2 * half)))
+            {
+                start = outline.Wrap(candidate);
+                break;
+            }
+        }
+
+        // Pointers are walked clockwise. Overlapping pointers make the contour cross itself;
+        // that still fills correctly with the nonzero rule, and renderers merge it into one
+        // outline (see the Windows CalloutWin2DGeometry) so no border runs inside.
+        var segments = new List<CalloutPathSegment>();
+        var at = 0.0;
+        foreach (var (from, tip) in wedges
+                     .Select(w => (From: outline.Wrap(w.From - start), w.Tip))
+                     .OrderBy(w => w.From))
+        {
+            if (from > at) outline.Walk(start + at, start + from, segments);
+            else segments.Add(new(outline.At(start + from)));
+            segments.Add(new(tip));
+            at = from + 2 * half;
+            segments.Add(new(outline.At(start + at)));
+        }
+        outline.Walk(start + at, start + outline.Length, segments);
+        return new CalloutPath(outline.At(start), segments);
+    }
+
+    /// <summary>
+    /// The rounded body outline as eight clockwise pieces (four edges, four corner curves) from
+    /// the start of the top edge, addressed by distance along the outline.
+    /// </summary>
+    private sealed class RoundedOutline
+    {
+        private const int Samples = 32;
+        private readonly (PointD Start, PointD? Control, PointD End, double Offset, double Length, double[]? Table)[] _pieces;
+
+        public double Length { get; }
+
+        public RoundedOutline(RectD body, double radius)
+        {
+            double left = body.X, top = body.Y, right = body.Right, bottom = body.Bottom, r = radius;
+            var corners = new (PointD Start, PointD? Control, PointD End)[]
+            {
+                (new(left + r, top), null, new(right - r, top)),
+                (new(right - r, top), new(right, top), new(right, top + r)),
+                (new(right, top + r), null, new(right, bottom - r)),
+                (new(right, bottom - r), new(right, bottom), new(right - r, bottom)),
+                (new(right - r, bottom), null, new(left + r, bottom)),
+                (new(left + r, bottom), new(left, bottom), new(left, bottom - r)),
+                (new(left, bottom - r), null, new(left, top + r)),
+                (new(left, top + r), new(left, top), new(left + r, top)),
+            };
+            _pieces = new (PointD, PointD?, PointD, double, double, double[]?)[corners.Length];
+            var offset = 0.0;
+            for (var i = 0; i < corners.Length; i++)
+            {
+                var (a, c, b) = corners[i];
+                double[]? table = null;
+                double length;
+                if (c is { } control)
+                {
+                    table = new double[Samples + 1];
+                    for (var j = 1; j <= Samples; j++)
+                    {
+                        table[j] = table[j - 1] + RotatableAnnotationGeometry.Distance(
+                            ArrowGeometry.PointOnCurve(a, control, b, (j - 1) / (double)Samples),
+                            ArrowGeometry.PointOnCurve(a, control, b, j / (double)Samples));
+                    }
+                    length = table[Samples];
+                }
+                else length = RotatableAnnotationGeometry.Distance(a, b);
+                _pieces[i] = (a, c, b, offset, length, table);
+                offset += length;
+            }
+            Length = offset;
+        }
+
+        public double Wrap(double s) => Length <= 0 ? 0 : ((s % Length) + Length) % Length;
+
+        /// <summary>Whether <paramref name="s"/> lies strictly inside the range, going clockwise.</summary>
+        public bool Within(double s, double from, double to)
+        {
+            var d = Wrap(s - from);
+            return d > 1e-9 && d < to - from - 1e-9;
+        }
+
+        public PointD At(double s)
+        {
+            var local = Wrap(s);
+            var i = 0;
+            while (i < _pieces.Length - 1 && local >= _pieces[i].Offset + _pieces[i].Length) i++;
+            return Point(i, ParameterAt(_pieces[i], local - _pieces[i].Offset));
+        }
+
+        /// <summary>Adds the outline from <paramref name="from"/> to <paramref name="to"/>
+        /// (clockwise, at most one turn): a line or curve for each piece it covers.</summary>
+        public void Walk(double from, double to, List<CalloutPathSegment> segments)
+        {
+            if (to - from <= 1e-9) return;
+            var f = Wrap(from);
+            var e = f + (to - from);
+            for (var k = 0; k < 2 * _pieces.Length; k++)
+            {
+                var piece = _pieces[k % _pieces.Length];
+                var pieceStart = piece.Offset + (k >= _pieces.Length ? Length : 0);
+                var pieceEnd = pieceStart + piece.Length;
+                if (pieceEnd < f + 1e-9 && !(piece.Length <= 1e-9 && pieceStart > f)) continue;
+                var t0 = ParameterAt(piece, Math.Max(f, pieceStart) - pieceStart);
+                var t1 = ParameterAt(piece, Math.Min(e, pieceEnd) - pieceStart);
+                var end = Point(k % _pieces.Length, t1);
+                segments.Add(piece.Control is { } control
+                    ? new(end, Blend(piece.Start, control, piece.End, t0, t1)) // the curve between t0 and t1
+                    : new(end));
+                if (pieceEnd >= e - 1e-9) return;
+            }
+        }
+
+        /// <summary>The outline distance of the point nearest <paramref name="tip"/>, which lies
+        /// outside the body: on an edge, or on a corner curve for a tip off a corner.</summary>
+        public double Nearest(PointD tip)
+        {
+            var top = _pieces[0];
+            var right = _pieces[2];
+            double innerLeft = top.Start.X, innerRight = top.End.X, innerTop = right.Start.Y, innerBottom = right.End.Y;
+            var inX = tip.X >= innerLeft && tip.X <= innerRight;
+            var inY = tip.Y >= innerTop && tip.Y <= innerBottom;
+            if (inX && tip.Y < innerTop) return top.Offset + (tip.X - innerLeft);
+            if (inY && tip.X > innerRight) return right.Offset + (tip.Y - innerTop);
+            if (inX) return _pieces[4].Offset + (innerRight - tip.X);
+            if (inY) return _pieces[6].Offset + (innerBottom - tip.Y);
+            // Off a corner: the angle from the corner's centre picks the point on its curve.
+            var cx = tip.X > innerRight ? innerRight : innerLeft;
+            var cy = tip.Y > innerBottom ? innerBottom : innerTop;
+            var (index, angle) = (tip.X > innerRight, tip.Y > innerBottom) switch
+            {
+                (true, false) => (1, Math.Atan2(tip.X - cx, cy - tip.Y)),
+                (true, true) => (3, Math.Atan2(tip.Y - cy, tip.X - cx)),
+                (false, true) => (5, Math.Atan2(cx - tip.X, tip.Y - cy)),
+                _ => (7, Math.Atan2(cy - tip.Y, cx - tip.X)),
+            };
+            var piece = _pieces[index];
+            return piece.Offset + LengthAt(piece, Math.Clamp(angle / (Math.PI / 2), 0, 1));
+        }
+
+        private PointD Point(int index, double t)
+        {
+            var p = _pieces[index];
+            return p.Control is { } c
+                ? ArrowGeometry.PointOnCurve(p.Start, c, p.End, t)
+                : new(p.Start.X + (p.End.X - p.Start.X) * t, p.Start.Y + (p.End.Y - p.Start.Y) * t);
+        }
+
+        private static double ParameterAt((PointD Start, PointD? Control, PointD End, double Offset, double Length, double[]? Table) piece, double distance)
+        {
+            if (piece.Length <= 1e-9) return 0;
+            if (piece.Table is not { } table) return Math.Clamp(distance / piece.Length, 0, 1);
+            var j = Array.BinarySearch(table, distance);
+            if (j >= 0) return j / (double)Samples;
+            j = ~j;
+            if (j <= 0) return 0;
+            if (j > Samples) return 1;
+            var span = table[j] - table[j - 1];
+            return (j - 1 + (span > 0 ? (distance - table[j - 1]) / span : 0)) / Samples;
+        }
+
+        private static double LengthAt((PointD Start, PointD? Control, PointD End, double Offset, double Length, double[]? Table) piece, double t)
+        {
+            if (piece.Table is not { } table) return piece.Length * t;
+            var x = t * Samples;
+            var j = Math.Min(Samples - 1, (int)x);
+            return table[j] + (table[j + 1] - table[j]) * (x - j);
+        }
+
+        // Control point of the quadratic between parameters t0 and t1 (its blossom).
+        private static PointD Blend(PointD a, PointD c, PointD b, double t0, double t1) => new(
+            a.X * (1 - t0) * (1 - t1) + c.X * ((1 - t0) * t1 + t0 * (1 - t1)) + b.X * t0 * t1,
+            a.Y * (1 - t0) * (1 - t1) + c.Y * ((1 - t0) * t1 + t0 * (1 - t1)) + b.Y * t0 * t1);
     }
 
     // Distance along an edge in its clockwise direction.
