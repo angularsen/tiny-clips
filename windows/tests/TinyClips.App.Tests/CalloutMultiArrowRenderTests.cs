@@ -10,10 +10,11 @@ namespace TinyClips.App.Tests;
 public sealed class CalloutMultiArrowRenderTests
 {
     [Fact]
-    public void CrossingArrowsFillAsOneShapeWithoutAnOutlineInside()
+    public void CrowdedWedgesNarrowSoTheyStaySeparate()
     {
-        var body = new RectD(200, 100, 300, 100);
-        var (tips, crossing) = FindCrossingTips(body);
+        // A small bubble with more full-width arrows than fit side by side.
+        var body = new RectD(300, 200, 40, 24);
+        PointD[] tips = [new(200, 150), new(200, 215), new(210, 290), new(300, 320), new(380, 320)];
         var key = Color.FromArgb(255, 229, 52, 46);
         var outline = TextBoxStyle.Resolve(TextBoxPreset.Outline, key, 28);
         var a = new ScreenshotAnnotation
@@ -35,42 +36,16 @@ public sealed class CalloutMultiArrowRenderTests
         var dump = Environment.GetEnvironmentVariable("TINYCLIPS_CALLOUT_RENDER_DUMP");
         if (!string.IsNullOrEmpty(dump)) target.SaveAsync(dump).AsTask().GetAwaiter().GetResult();
 
-        // The arrows' edges cross at a notch on the merged outline. From just past the notch to
-        // the body, the overlap is one white fill: no border runs through it.
-        var y = (int)Math.Round(crossing.Y) - 3;
-        var from = (int)Math.Ceiling(crossing.X) + 6;
-        var to = (int)body.Left - 3;
-        var row = target.GetPixelColors(from, y, to - from, 1);
-        var bad = Enumerable.Range(0, row.Length).Where(i => row[i] != Color.FromArgb(255, 255, 255, 255))
-            .Select(i => $"{from + i},{y}:{row[i]}").ToArray();
-        Assert.True(bad.Length == 0, $"crossing {crossing}: " + string.Join(" ", bad));
-    }
-
-    /// <summary>The reported case: two arrows on the left edge near the bottom corner whose
-    /// pointers cross, and the point where their edges intersect.</summary>
-    private static (PointD[] Tips, PointD Crossing) FindCrossingTips(RectD body)
-    {
-        PointD[] tips = [new(body.Left - 120, body.Bottom - 5), new(body.Left - 95, body.Bottom + 40)];
-        var path = CalloutGeometry.BuildPath(body, tips, 6, 30);
-        var points = new List<PointD> { path.Start };
-        points.AddRange(path.Segments.Select(s => s.End));
-        for (var i = 0; i + 1 < points.Count; i++)
-        for (var j = i + 2; j + 1 < points.Count; j++)
+        // The bubble stays filled, and every wedge is separate: just outside the outline between
+        // two neighbouring bases is background.
+        Assert.Equal(Color.FromArgb(255, 255, 255, 255), target.GetPixelColors((int)body.Center.X, (int)body.Center.Y, 1, 1)[0]);
+        var path = CalloutGeometry.BuildPath(body, tips, outline.Style.CornerRadius, 30);
+        var points = path.Segments.Select(x => x.End).Prepend(path.Start).ToList();
+        var order = tips.Select(t => points.IndexOf(t)).Order().ToList();
+        for (var k = 0; k + 1 < order.Count; k++)
         {
-            if (Intersect(points[i], points[i + 1], points[j], points[j + 1]) is { } hit && hit.X < body.Left - 10)
-                return (tips, hit);
+            var gap = RotatableAnnotationGeometry.Distance(points[order[k] + 1], points[order[k + 1] - 1]);
+            Assert.True(gap > 3, $"wedges {k} and {k + 1} are {gap:0.0} px apart");
         }
-        throw new InvalidOperationException("The arrows do not cross.");
-    }
-
-    private static PointD? Intersect(PointD a, PointD b, PointD c, PointD d)
-    {
-        var r = new PointD(b.X - a.X, b.Y - a.Y);
-        var s = new PointD(d.X - c.X, d.Y - c.Y);
-        var den = r.X * s.Y - r.Y * s.X;
-        if (Math.Abs(den) < 1e-9) return null;
-        var t = ((c.X - a.X) * s.Y - (c.Y - a.Y) * s.X) / den;
-        var u = ((c.X - a.X) * r.Y - (c.Y - a.Y) * r.X) / den;
-        return t is > 0.05 and < 0.95 && u is > 0.05 and < 0.95 ? new PointD(a.X + t * r.X, a.Y + t * r.Y) : null;
     }
 }
