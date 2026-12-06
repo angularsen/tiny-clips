@@ -335,14 +335,17 @@ Optional `calloutShape` selects `rectangle` (default), `oval`, or `thought`. The
 }
 ```
 
-Rectangle and oval callouts accept `calloutPointer`, which sets how every arrow is drawn. Give a preset name: `wedge` (the pointed tail, default), `arrow`, `tapered`, `line` (ends in a dot), `dashed`, or `dotted`. Or give an object with an optional `preset` and the details to change: `line` (`solid`, `dashed`, `dotted`), `tipEnd` and `bubbleEnd` (`none`, `arrow`, `dot`), `width` (0–40 image pixels; 0 follows the font size), `taper` (0–1), `bend` (−0.6 to 0.6), `endSize` (0.5–3), and `partOfBubble` (default `true`: the line is filled and outlined with the bubble; `false` draws it in the outline color). Details without a preset start from a plain line. Thought bubbles reject `calloutPointer`. One callout pointing at two buttons with arrows:
+Rectangle and oval callouts accept `calloutPointer`, which sets how every arrow is drawn. Give a preset name: `wedge` (the pointed tail, default), `arrow`, `tapered`, `line` (ends in a dot), `dashed`, or `dotted`. Or give an object with an optional `preset` and the details to change: `line` (`solid`, `dashed`, `dotted`), `tipEnd` and `bubbleEnd` (`none`, `arrow`, `dot`), `width` (0–40 image pixels; 0 follows the font size), `taper` (0–1), `bend` (−0.6 to 0.6), `endSize` (0.5–3), and `partOfBubble` (default `true`: the line is filled and outlined with the bubble; `false` draws it in the outline color). Details without a preset start from a plain line. Thought bubbles reject `calloutPointer`. 
+
+Text and callouts also accept the editor's two-step styles. `look` sets the outline weight and pointer: `crisp` (1 px outline and an arrow), `bold` (3 px), `line`, `wedge`, `tapered`, `dashed`, `dotted`, `flat` (no outline, arrow), `flat-wedge`, and `bold-wedge` for rectangle and oval callouts; `crisp`, `bold`, and `flat` for thought bubbles; `plain` and `box` for text. `palette` sets text, fill, and outline colors together, by id: `basic.current` (the red agent color), `basic.current-light`, `basic.black`, `basic.white`, `basic.<red|blue|green|yellow|orange|purple|pink|gray>`, `soft.<red|orange|amber|green|teal|blue|violet|pink|slate>`, `status.<info|success|warning|error>` and their `-soft` forms, `nature.<forest|moss|sand|clay|sky|ocean|stone>`, `cool.<navy|ice|teal|mint|periwinkle|slate|nord>`, `warm.<coral|peach|rose|plum|mustard|brick>`, and the color-blind safe Okabe–Ito set `colorblind.<orange|sky|green|yellow|blue|vermilion|purple>`. A palette without a look keeps the default outline and pointer, and explicit colors, `lineWidth`, and `calloutPointer` win over both. One callout pointing at two buttons with arrows, in the info palette:
 
 ```json
 {
   "type": "callout",
   "bounds": { "x": 80, "y": 40, "width": 220, "height": 50 },
   "points": [{ "x": 120, "y": 260 }, { "x": 260, "y": 260 }],
-  "calloutPointer": "arrow",
+  "look": "crisp",
+  "palette": "status.info",
   "text": "Either works"
 }
 ```
