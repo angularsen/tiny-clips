@@ -140,7 +140,8 @@ public static class CalloutConnectorGeometry
 
         double from = 0, to = length;
         var headLength = Math.Min(style.HeadScale * ArrowGeometry.HeadLength(width), 0.45 * length);
-        var dotRadius = Math.Max(width * 1.1, 3) * style.HeadScale;
+        // A dot at the end of a dotted line is only a little larger than the line's own dots.
+        var dotRadius = Math.Max(width * (style.Dash == CalloutLineDash.Dotted ? 0.8 : 1.1), 3) * style.HeadScale;
         switch (style.End)
         {
             case CalloutLineEnd.Arrow:
@@ -178,12 +179,24 @@ public static class CalloutConnectorGeometry
             }
             case CalloutLineDash.Dotted:
             {
-                var spacing = Math.Max(2.5 * width, 5);
-                var count = Math.Max(1, (int)Math.Floor((to - from) / spacing));
-                var step = (to - from) / count;
+                var spacing = Math.Max(2 * width, 5);
+                var clear = spacing - width;
+                // Keep the same clear space next to an end dot or head as between the dots, and
+                // start a separate line's first dot on the outline instead of across it.
+                var first = style.Start == CalloutLineEnd.None ? (style.Merged ? from : from + width / 2)
+                    : from + (style.Start == CalloutLineEnd.Dot ? dotRadius * 0.5 : 0) + clear + width / 2;
+                var last = style.End == CalloutLineEnd.Dot ? to - dotRadius * 0.5 - clear - width / 2
+                    : style.End == CalloutLineEnd.None ? to - width / 2 : to;
+                if (last <= first)
+                {
+                    if (style.End == CalloutLineEnd.None) polygons.Add(Circle(curve.At(first), Math.Max(0.5, HalfAt(first))));
+                    break;
+                }
+                var count = Math.Max(1, (int)Math.Round((last - first) / spacing));
+                var step = (last - first) / count;
                 for (var i = 0; i <= count; i++)
                 {
-                    var s = from + i * step;
+                    var s = first + i * step;
                     polygons.Add(Circle(curve.At(s), Math.Max(0.5, HalfAt(s))));
                 }
                 break;
