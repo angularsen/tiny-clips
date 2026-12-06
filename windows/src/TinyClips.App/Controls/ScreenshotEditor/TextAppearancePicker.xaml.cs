@@ -229,7 +229,7 @@ public sealed partial class TextAppearancePicker : UserControl
         const double scale = 0.5;
         var (style, text, pointer) = CalloutStyles.Apply(shape, look, palette, key, 28, look.Pointer);
         style = style with { CornerRadius = 10, Padding = 0, BorderWidth = look.BorderWidth * 2 };
-        var body = shape == CalloutShape.Thought ? new RectD(28, 6, 64, 40) : new RectD(28, 8, 64, 32);
+        var body = shape == CalloutShape.Thought ? new RectD(28, 6, 64, 40) : PreviewBody;
         var drawing = PreviewDrawing(body, style, shape.Value, pointer);
         var canvas = new Canvas { Width = 52, Height = 44 };
         var outline = look.BorderWidth > 0 ? new SolidColorBrush(palette.Outline) : null;
@@ -250,9 +250,12 @@ public sealed partial class TextAppearancePicker : UserControl
         return host;
     }
 
+    /// <summary>The bubble in look and pointer tiles, in image pixels drawn at half size.</summary>
+    internal static readonly RectD PreviewBody = new(28, 8, 64, 32);
+
     // Every tile's pointer reaches the same point, whatever its end: an arrowhead's point, the
     // far edge of a dot or the wedge's tip.
-    private static CalloutDrawing PreviewDrawing(RectD body, TextBoxStyle style, CalloutShape shape, CalloutPointerStyle pointer)
+    internal static CalloutDrawing PreviewDrawing(RectD body, TextBoxStyle style, CalloutShape shape, CalloutPointerStyle pointer)
     {
         var target = new PointD(16.5, 75); // about 13% shorter than reaching the tile corner
         var anchor = CalloutConnectorGeometry.BoundaryPoint(body, style.CornerRadius, shape, target);
