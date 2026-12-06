@@ -225,8 +225,8 @@ public sealed class AutomationCaptureTargetingTests
         {
             Dash = CalloutLineDash.Dotted, Start = CalloutLineEnd.Dot, Width = 6, Taper = 0.5, Bend = -0.3, HeadScale = 2, Merged = false,
         }, parsed[2].CalloutPointer);
-        // Details without a preset start from a plain line.
-        Assert.Equal(CalloutPointerStyle.Line with { End = CalloutLineEnd.Arrow }, parsed[3].CalloutPointer);
+        // Details without a preset start from a plain line at full end size.
+        Assert.Equal(CalloutPointerStyle.Line with { End = CalloutLineEnd.Arrow, HeadScale = 1 }, parsed[3].CalloutPointer);
         Assert.Equal(parsed[1].CalloutPointer, parsed[1].CaptureSnapshot().CalloutPointer);
     }
 

@@ -589,7 +589,7 @@ public static class AutomationAnnotationParser
         if (details && style.Kind == CalloutPointerKind.Wedge)
         {
             // Details describe a line, so they start from the plain line.
-            style = CalloutPointerStyle.Line with { End = CalloutLineEnd.None };
+            style = CalloutPointerStyle.Line with { End = CalloutLineEnd.None, HeadScale = 1 };
         }
         static CalloutLineEnd End(string? name, CalloutLineEnd fallback, string path) => name switch
         {
