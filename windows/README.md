@@ -127,10 +127,11 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   edge: click it to add an arrow pointing away from the others, or drag it to place the new arrow.
   Drop a tip on the bin in the middle of the bubble to remove that arrow. Overlapping arrows merge
   into one shape with one outline. **Pointer** sets how every arrow of the callout is drawn:
-  **Wedge** (the classic tail), **Arrow**, **Tapered arrow**, **Block arrow**, **Line**,
-  **Dashed arrow**, or **Dotted line**. **Pointer details** mixes a custom one: solid, dashed or
-  dotted, an arrowhead or dot at either end, line width, taper, bend, end size, and whether the
-  line is part of the bubble or drawn in its outline color. Thought bubbles keep their dots.
+  **Wedge** (the classic tail), **Arrow**, **Tapered arrow**, **Line** (ends in a dot),
+  **Dashed arrow**, or **Dotted line**. Lines are part of the bubble: filled and outlined with it.
+  **Pointer details** mixes a custom one: whether the line is part of the bubble or drawn in its
+  outline color, solid, dashed or dotted, an arrowhead or dot at either end, line width, taper,
+  bend, and end size. Thought bubbles keep their dots.
   New callouts start with the bubble style and pointer you last picked while the editor is open.
   With canvas focus, `Ctrl+Tab` selects the next text or callout, and `Enter` edits it. Arrow keys
   move a selected callout, `Shift+Left/Right` changes its width, and `Alt` plus arrows moves its
