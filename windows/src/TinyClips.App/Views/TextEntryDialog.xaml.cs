@@ -24,6 +24,7 @@ public sealed partial class TextEntryDialog : ContentDialog
     private readonly bool _isEdit;
     private CalloutShape? _shape;
     private double _pointerWidth;
+    private CalloutPointerStyle _pointer = CalloutPointerStyle.Arrow;
     private bool _hasExplicitPointerWidth;
     private readonly double? _placedFontSize;
     private readonly Color _key;
@@ -46,12 +47,13 @@ public sealed partial class TextEntryDialog : ContentDialog
         bool strikethrough,
         TextBoxStyle textBoxStyle,
         bool isEdit, CalloutShape? shape, double pointerWidth, bool hasExplicitPointerWidth, Color key, int imageWidth,
-        double? fixedWidth = null, double minimumHeight = 0, bool selectAllText = false)
+        double? fixedWidth = null, double minimumHeight = 0, bool selectAllText = false, CalloutPointerStyle? pointer = null)
     {
         _isEdit = isEdit;
         _shape = shape;
         _placedFontSize = isEdit && shape.HasValue ? fontSize : null;
         _hasExplicitPointerWidth = hasExplicitPointerWidth;
+        _pointer = pointer ?? CalloutPointerStyle.Arrow;
         _pointerWidth = hasExplicitPointerWidth || _placedFontSize.HasValue ? pointerWidth : CalloutAppearance.InitialPointerWidth(fontSize);
         _key = key;
         _imageWidth = imageWidth;
@@ -63,7 +65,8 @@ public sealed partial class TextEntryDialog : ContentDialog
         PrimaryButtonText = isEdit ? "Apply" : "Add text";
         AppearancePicker.Configure("TextDialog", showNames: true);
         AppearancePicker.ShapePicked += OnShapePicked;
-        AppearancePicker.StylePicked += OnPresetPicked;
+        AppearancePicker.LookPicked += OnLookPicked;
+        AppearancePicker.PalettePicked += OnPalettePicked;
 
         foreach (var font in fonts)
         {
@@ -123,7 +126,8 @@ public sealed partial class TextEntryDialog : ContentDialog
     private bool CanConfirm => double.IsFinite(SizeBox.Value) &&
         ((_isEdit && !_shape.HasValue) || !string.IsNullOrWhiteSpace(EntryBox.Text));
     internal AnnotationText Result => new(ResultText, ResultFont, ResultSize, ResultColor,
-        ResultBold, ResultItalic, ResultUnderline, ResultStrikethrough, ResultTextBoxStyle, _shape, _pointerWidth, _hasExplicitPointerWidth);
+        ResultBold, ResultItalic, ResultUnderline, ResultStrikethrough, ResultTextBoxStyle, _shape, _pointerWidth, _hasExplicitPointerWidth,
+        _shape is CalloutShape.Rectangle or CalloutShape.Oval ? _pointer : null);
 
     private void OnDialogKeyDown(object sender, KeyRoutedEventArgs e)
     {
@@ -215,11 +219,21 @@ public sealed partial class TextEntryDialog : ContentDialog
         UpdatePreview();
     }
 
-    private void OnPresetPicked(TextBoxPreset preset)
+    private void OnLookPicked(string id) => ApplyAppearance(
+        CalloutStyles.LookFor(_shape, id),
+        CalloutStyles.Palette(CalloutStyles.MatchPalette(_shape, _textBoxStyle, ResultColor, _key, PreviewFontSize), _key, PreviewFontSize)
+            ?? CalloutStyles.CurrentColors(_textBoxStyle, ResultColor, _key, PreviewFontSize));
+
+    private void OnPalettePicked(string id) => ApplyAppearance(
+        CalloutStyles.Looks(_shape).FirstOrDefault(l => l.Id == CalloutStyles.MatchLook(_shape, _textBoxStyle, _pointer))
+            ?? new CalloutLook("custom", "Custom", _textBoxStyle.BorderWidth, _pointer,
+                Plain: _shape is null && _textBoxStyle.BackgroundColor.A == 0 && _textBoxStyle.BorderWidth == 0),
+        CalloutStyles.Palette(id, _key, PreviewFontSize) ?? CalloutStyles.Palette(CalloutStyles.DefaultPalette, _key, PreviewFontSize)!);
+
+    private void ApplyAppearance(CalloutLook look, CalloutPalette palette)
     {
-        var resolved = TextBoxStyle.Resolve(preset, _key, PreviewFontSize);
-        _textBoxStyle = resolved.Style with { Overrides = TextStyleOverrides.All };
-        ResultColor = resolved.TextColor;
+        if (_initializing) return;
+        (_textBoxStyle, ResultColor, _pointer) = CalloutStyles.Apply(_shape, look, palette, _key, PreviewFontSize, _pointer);
         BoxExpander.IsExpanded = false;
 
         SyncTextBoxControls();
@@ -308,7 +322,7 @@ public sealed partial class TextEntryDialog : ContentDialog
     {
         var wasInitializing = _initializing;
         _initializing = true;
-        var custom = AppearancePicker.Show(_shape, _textBoxStyle, ResultColor, _key, PreviewFontSize) == TextBoxPreset.Custom;
+        var custom = AppearancePicker.Show(_shape, _textBoxStyle, ResultColor, _key, PreviewFontSize, _pointer);
         if (_isCustom != custom) BoxExpander.IsExpanded = custom;
         _isCustom = custom;
         _initializing = wasInitializing;

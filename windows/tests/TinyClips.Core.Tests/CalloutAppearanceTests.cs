@@ -27,18 +27,12 @@ public sealed class CalloutAppearanceTests
         };
         Assert.Equal(expected, (style.BackgroundColor, style.BorderColor, style.BorderWidth, text));
         Assert.Equal((26d, 19d), (style.Padding, style.CornerRadius));
-        Assert.Equal(preset, CalloutAppearance.MatchingChip(null, style, text, Key, size));
-        Assert.Equal(preset, CalloutAppearance.MatchingChip(CalloutShape.Rectangle, style, text, Key, size));
-        Assert.Equal(TextBoxPreset.Custom, CalloutAppearance.MatchingChip(null, style with { Padding = 9 }, text, Key, size));
         var pinned = style with { Overrides = TextStyleOverrides.All };
         Assert.Equal(pinned, pinned.AtFontSize(28));
-        Assert.Equal(preset, CalloutAppearance.MatchingChip(CalloutShape.Thought, pinned, text, Key, 28));
-        Assert.Equal(TextBoxPreset.Custom, CalloutAppearance.MatchingChip(CalloutShape.Thought,
-            (pinned with { Padding = 9 }).AsCustom(TextStyleOverrides.Padding), text, Key, 28));
     }
 
     [Fact]
-    public void AutomaticStarterFollowsShapeWhereasPickingTheSameChipPinsIt()
+    public void AutomaticStarterFollowsShapeWhereasAPinnedStyleStays()
     {
         var plain = CalloutAppearance.Starter(null, Key, 28);
         Assert.Equal((TextBoxStyle.Plain, OpaqueKey), plain);
@@ -48,9 +42,6 @@ public sealed class CalloutAppearanceTests
         Assert.Equal(TextBoxStyle.Resolve(TextBoxPreset.Outline, Key, 28), thought);
         var pinned = solid.Style with { Overrides = TextStyleOverrides.All };
         Assert.Equal((pinned, solid.TextColor), CalloutAppearance.ForShape(CalloutShape.Thought, pinned, solid.TextColor, Key, 28));
-        Assert.Equal(TextBoxPreset.Custom, CalloutAppearance.MatchingChip(CalloutShape.Rectangle, plain.Style, plain.TextColor, Key, 28));
-        var dark = TextBoxStyle.Resolve(TextBoxPreset.Dark, TextBoxStyle.Ink, 28);
-        Assert.Equal(TextBoxPreset.Dark, CalloutAppearance.MatchingChip(CalloutShape.Rectangle, dark.Style, dark.TextColor, TextBoxStyle.Ink, 28));
     }
 
     [Fact]
@@ -65,7 +56,6 @@ public sealed class CalloutAppearanceTests
 
         var pinned = large.Style with { Overrides = TextStyleOverrides.All };
         Assert.Equal(White, pinned.TextColorAtFontSize(White, 16));
-        Assert.Equal(TextBoxPreset.Solid, CalloutAppearance.MatchingChip(CalloutShape.Rectangle, pinned, White, gray, 16));
         Assert.Equal(White, large.Style.WithExplicitForeground().TextColorAtFontSize(White, 16));
         var outline = CalloutAppearance.Starter(CalloutShape.Thought, gray, 28);
         Assert.Equal(TextBoxStyle.Ink, outline.Style.TextColorAtFontSize(outline.TextColor, 16));

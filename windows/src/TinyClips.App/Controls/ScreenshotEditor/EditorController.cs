@@ -339,7 +339,7 @@ internal sealed class EditorController : IDisposable
     public double? CalloutPointerWidthOverride { get; private set; }
     /// <summary>Pointer style for new callouts: the last one picked, on a callout or as the
     /// Text tool's default, while this editor is open.</summary>
-    public CalloutPointerStyle CalloutPointerDefault { get; private set; } = CalloutPointerStyle.Wedge;
+    public CalloutPointerStyle CalloutPointerDefault { get; private set; } = CalloutPointerStyle.Arrow;
     public double CalloutPointerWidthDefault => CalloutPointerWidthOverride ?? CalloutAppearance.InitialPointerWidth(TextFontSize);
     public Color TextColorDefault { get; private set; } = Colors.Red;
 
@@ -946,7 +946,8 @@ internal sealed class EditorController : IDisposable
         TextUnderline = text.Underline;
         TextStrikethrough = text.Strikethrough;
         TextBoxStyleDefault = text.Style;
-        if (text.Shape.HasValue) RememberCalloutPreset(text.Style.Preset);
+        if (text.Pointer is { } pointer && text.Shape is CalloutShape.Rectangle or CalloutShape.Oval) CalloutPointerDefault = pointer;
+        RememberCalloutAppearance(text.Shape, text.Style, text.Color);
         TextDefaultsChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -957,12 +958,10 @@ internal sealed class EditorController : IDisposable
         TextShapeDefault = shape;
         TextBoxStyleDefault = style;
         TextColorDefault = color;
-        if (shape.HasValue && style.Preset != TextBoxPreset.Custom)
+        if (shape.HasValue && (style.Preset != TextBoxPreset.Custom || style.Overrides == TextStyleOverrides.All))
         {
-            // Hand-edited colors or metrics stay; otherwise use the remembered chip.
-            var resolved = TextBoxStyle.Resolve(_calloutPreset, StrokeColor, TextFontSize);
-            TextBoxStyleDefault = resolved.Style with { Overrides = TextStyleOverrides.All };
-            TextColorDefault = resolved.TextColor;
+            // Hand-edited colors or metrics stay; otherwise use the remembered look and palette.
+            (TextBoxStyleDefault, TextColorDefault) = RememberedCalloutAppearance(shape.Value);
         }
     }
 
@@ -991,31 +990,50 @@ internal sealed class EditorController : IDisposable
         }
     }
 
-    public void ApplyTextBoxPreset(TextBoxPreset preset)
+    /// <summary>Gives the selected text or callout, or the Text tool's next one, the look with
+    /// this id while keeping its colors.</summary>
+    public void ApplyTextLook(string lookId) => ApplyTextAppearance(
+        (shape, _, _, _) => CalloutStyles.LookFor(shape, lookId),
+        (shape, style, text, size) => CalloutStyles.Palette(CalloutStyles.MatchPalette(shape, style, text, StrokeColor, size), StrokeColor, size)
+            ?? CalloutStyles.CurrentColors(style, text, StrokeColor, size));
+
+    /// <summary>Gives the selected text or callout, or the Text tool's next one, the palette with
+    /// this id while keeping its look.</summary>
+    public void ApplyTextPalette(string paletteId) => ApplyTextAppearance(
+        (shape, style, pointer, _) => CalloutStyles.Looks(shape).FirstOrDefault(l => l.Id == CalloutStyles.MatchLook(shape, style, pointer))
+            ?? new CalloutLook("custom", "Custom", style.BorderWidth, pointer, Plain: shape is null && style.BackgroundColor.A == 0 && style.BorderWidth == 0),
+        (_, _, _, size) => CalloutStyles.Palette(paletteId, StrokeColor, size) ?? CalloutStyles.Palette(CalloutStyles.DefaultPalette, StrokeColor, size)!);
+
+    private void ApplyTextAppearance(
+        Func<CalloutShape?, TextBoxStyle, CalloutPointerStyle, double, CalloutLook> look,
+        Func<CalloutShape?, TextBoxStyle, Color, double, CalloutPalette> palette)
     {
         if (SelectedAnnotation is { Tool: EditTool.Text or EditTool.Callout } ann)
         {
+            var shape = ann.TextShape;
+            var (style, text, pointer) = CalloutStyles.Apply(shape, look(shape, ann.TextBoxStyle, ann.CalloutPointer, ann.FontSize),
+                palette(shape, ann.TextBoxStyle, ann.Color, ann.FontSize), StrokeColor, ann.FontSize, ann.CalloutPointer);
+            if (ann.TextBoxStyle == style && ann.Color == text && ann.CalloutPointer == pointer) return;
             var before = ann.CaptureSnapshot();
-            var resolved = TextBoxStyle.Resolve(preset, StrokeColor, ann.FontSize);
-            if (ann.TextBoxStyle == (resolved.Style with { Overrides = TextStyleOverrides.All }) && ann.Color == resolved.TextColor) return;
-            ann.TextBoxStyle = resolved.Style with { Overrides = TextStyleOverrides.All };
-            ann.Color = resolved.TextColor;
+            ann.TextBoxStyle = style;
+            ann.Color = text;
+            if (ann.Tool == EditTool.Callout) ann.CalloutPointer = pointer;
             if (!TryReflowAfterStyleChange(ann, before)) return;
-            if (ann.Tool == EditTool.Callout) RememberCalloutPreset(preset);
+            if (ann.Tool == EditTool.Callout)
+            {
+                if (shape is CalloutShape.Rectangle or CalloutShape.Oval) CalloutPointerDefault = pointer;
+                RememberCalloutAppearance(shape, style, text);
+            }
             MarkDirty();
             AnnotationVisualInvalidated?.Invoke(this, ann);
             return;
         }
-
-        if (Tool != EditTool.Text)
-        {
-            return;
-        }
-
-        var defaults = TextBoxStyle.Resolve(preset, StrokeColor, TextFontSize);
-        if (TextShapeDefault.HasValue) RememberCalloutPreset(preset);
-        TextBoxStyleDefault = defaults.Style with { Overrides = TextStyleOverrides.All };
-        TextColorDefault = defaults.TextColor;
+        if (Tool != EditTool.Text) return;
+        var defaultShape = TextShapeDefault;
+        var applied = CalloutStyles.Apply(defaultShape, look(defaultShape, TextBoxStyleDefault, CalloutPointerDefault, TextFontSize),
+            palette(defaultShape, TextBoxStyleDefault, TextColorDefault, TextFontSize), StrokeColor, TextFontSize, CalloutPointerDefault);
+        (TextBoxStyleDefault, TextColorDefault, CalloutPointerDefault) = applied;
+        RememberCalloutAppearance(defaultShape, TextBoxStyleDefault, TextColorDefault);
         TextDefaultsChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -1806,13 +1824,28 @@ internal sealed class EditorController : IDisposable
     /// <summary>Placeholder text shown while a callout is dragged out, before its text is typed.</summary>
     public const string CalloutDraftText = "Text goes here...";
 
-    // The style chip last chosen for a callout. New callouts of every shape start with it; until
-    // one is chosen they start with the first chip.
-    private TextBoxPreset _calloutPreset = TextBoxPreset.Solid;
+    // The outline weight and palette last chosen for a callout. New callouts of every shape start
+    // with them (and with CalloutPointerDefault); until one is chosen they start Crisp in the
+    // current color. Hand-edited colors are not remembered.
+    private double _calloutBorderWidth = 1;
+    private string _calloutPalette = CalloutStyles.DefaultPalette;
 
-    private void RememberCalloutPreset(TextBoxPreset preset)
+    private void RememberCalloutAppearance(CalloutShape? shape, TextBoxStyle style, Color text)
     {
-        if (preset is not (TextBoxPreset.Plain or TextBoxPreset.Custom)) _calloutPreset = preset;
+        if (!shape.HasValue) return;
+        if (CalloutStyles.MatchPalette(shape, style, text, StrokeColor, TextFontSize) is { } palette)
+            _calloutPalette = palette;
+        if (CalloutStyles.Looks(shape).Any(l => Math.Abs(l.BorderWidth - style.BorderWidth) < 0.001))
+            _calloutBorderWidth = style.BorderWidth;
+    }
+
+    private (TextBoxStyle Style, Color Text) RememberedCalloutAppearance(CalloutShape shape)
+    {
+        var palette = CalloutStyles.Palette(_calloutPalette, StrokeColor, TextFontSize)
+            ?? CalloutStyles.Palette(CalloutStyles.DefaultPalette, StrokeColor, TextFontSize)!;
+        var look = new CalloutLook("remembered", "Remembered", _calloutBorderWidth, CalloutPointerDefault);
+        var (style, text, _) = CalloutStyles.Apply(shape, look, palette, StrokeColor, TextFontSize, CalloutPointerDefault);
+        return (style, text);
     }
 
     // Set when the draft was placed by a plain click, so the final text is laid out the same way.
@@ -1934,7 +1967,7 @@ internal sealed class EditorController : IDisposable
             CalloutShape = text.Shape ?? CalloutShape.Rectangle,
         };
         text.ApplyTo(ann);
-        if (ann.Tool == EditTool.Callout) ann.CalloutPointer = CalloutPointerDefault;
+        if (ann.Tool == EditTool.Callout) ann.CalloutPointer = text.Pointer ?? CalloutPointerDefault;
         if (text.Shape.HasValue)
         {
             if (!CalloutLayout.TryPlace(ann, new(pixelPoint.X, pixelPoint.Y), _bitmap.PixelWidth, _bitmap.PixelHeight,

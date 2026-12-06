@@ -71,21 +71,19 @@ public sealed class ScreenshotEditorTextMarkupTests
     }
 
     [Fact]
-    public void StyleChipsAreNamedPreviewSamplesWithAnIndependentSelectionMark()
+    public void LookAndPaletteAreNamedGroupsWithMoreLooksAndAPaletteGroupChoice()
     {
         var elements = Read("TextAppearancePicker.xaml").Descendants().ToList();
-        var choice = Assert.Single(elements, element => Attribute(element, "AutomationProperties.Name") == "Text style");
-        Assert.Equal("StudioSegmented", choice.Name.LocalName);
-        Assert.Equal(new[] { "Plain", "Solid", "Outline", "Dark", "Light" }, choice.Elements().Select(item => Attribute(item, "Tag")));
-        Assert.All(choice.Elements(), item =>
-        {
-            Assert.Equal(Attribute(item, "Tag") + " style", Attribute(item, "AutomationProperties.Name"));
-            Assert.NotNull(Attribute(item, "ToolTipService.ToolTip"));
-        });
-        Assert.Contains(elements, e => Attribute(e, "Text") == "Aa");
-        Assert.Contains(elements, e => Attribute(e, "Name") == "SelectedMark");
+        string Named(string name) => Assert.Single(elements, e => Attribute(e, "AutomationProperties.Name") == name).Name.LocalName;
+        Assert.Equal("VariableSizedWrapGrid", Named("Look"));
+        Assert.Equal("HyperlinkButton", Named("More looks"));
+        Assert.Equal("VariableSizedWrapGrid", Named("Additional looks"));
+        Assert.Equal("ComboBox", Named("Palette group"));
+        Assert.Equal("VariableSizedWrapGrid", Named("Palette"));
         Assert.Contains(elements, e => Attribute(e, "Text") == "Custom");
-        Assert.Equal("OnGroupKeyDown", Attribute(choice, "PreviewKeyDown"));
+        // The look comes before the palette, and the old style chips are gone.
+        Assert.True(elements.FindIndex(e => Attribute(e, "Text") == "Look") < elements.FindIndex(e => Attribute(e, "Text") == "Palette"));
+        Assert.DoesNotContain(elements, e => Attribute(e, "AutomationProperties.Name") == "Text style");
     }
 
     [Fact]

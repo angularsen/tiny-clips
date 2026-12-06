@@ -2398,7 +2398,7 @@ public sealed partial class EditorCanvas : UserControl
             _controller.TextBoxStyleDefault,
             isEdit: false, shape: _controller.TextShapeDefault, pointerWidth: _controller.CalloutPointerWidthDefault,
             hasExplicitPointerWidth: _controller.CalloutPointerWidthOverride.HasValue,
-            key: _controller.StrokeColor, imageWidth: bitmap.PixelWidth)
+            key: _controller.StrokeColor, imageWidth: bitmap.PixelWidth, pointer: _controller.CalloutPointerDefault)
         {
             XamlRoot = XamlRoot,
         };
@@ -2424,7 +2424,7 @@ public sealed partial class EditorCanvas : UserControl
             draft.Bold, draft.Italic, draft.Underline, draft.Strikethrough, draft.TextBoxStyle,
             isEdit: false, shape: draft.TextShape, pointerWidth: _controller.CalloutPointerWidthDefault,
             hasExplicitPointerWidth: _controller.CalloutPointerWidthOverride.HasValue,
-            key: _controller.StrokeColor, imageWidth: bitmap.PixelWidth, selectAllText: true)
+            key: _controller.StrokeColor, imageWidth: bitmap.PixelWidth, selectAllText: true, pointer: draft.CalloutPointer)
         {
             XamlRoot = XamlRoot,
         };
@@ -2452,7 +2452,7 @@ public sealed partial class EditorCanvas : UserControl
             isEdit: true, shape: ann.TextShape, pointerWidth: ann.PointerWidth,
             hasExplicitPointerWidth: ann.HasExplicitCalloutPointerWidth, key: _controller.StrokeColor, imageWidth: bitmap.PixelWidth,
             fixedWidth: ann.TextShape.HasValue && !ann.IsCalloutAutoWidth ? ann.Bounds.Width : null,
-            minimumHeight: ann.CalloutMinimumHeight)
+            minimumHeight: ann.CalloutMinimumHeight, pointer: ann.CalloutPointer)
         {
             XamlRoot = XamlRoot,
         };

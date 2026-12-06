@@ -30,31 +30,6 @@ public static class CalloutAppearance
             _ => TextBoxPreset.Solid,
         }, key, fontSize);
 
-    public static TextBoxPreset MatchingChip(CalloutShape? shape, TextBoxStyle current, Color text, Color key, double fontSize)
-    {
-        bool Matches(TextBoxPreset preset)
-        {
-            var candidate = TextBoxStyle.Resolve(preset, key, fontSize);
-            var style = candidate.Style;
-            var sameText = candidate.TextColor == text;
-            // A chosen chip keeps the metrics and text color from the size at which it was
-            // applied. A manual metric edit sets Preset to Custom, so cannot take this shortcut.
-            if (current.Overrides == TextStyleOverrides.All && current.Preset == preset)
-            {
-                style = style with { Padding = current.Padding, CornerRadius = current.CornerRadius };
-                var otherSize = fontSize >= TextBoxStyle.LargeTextSize ? 0 : TextBoxStyle.LargeTextSize;
-                sameText |= TextBoxStyle.Resolve(preset, key, otherSize).TextColor == text;
-            }
-            return sameText && current with { Preset = preset, Overrides = 0 } == style;
-        }
-        var first = shape.HasValue ? TextBoxPreset.Solid : TextBoxPreset.Plain;
-        // Dark and Solid have the same appearance when K is ink. Keep the actual choice.
-        if (current.Preset >= first && current.Preset < TextBoxPreset.Custom && Matches(current.Preset)) return current.Preset;
-        for (var preset = first; preset < TextBoxPreset.Custom; preset++)
-            if (Matches(preset)) return preset;
-        return TextBoxPreset.Custom;
-    }
-
     /// <summary>Change only the automatic parts. Choosing a theme pins the whole theme;
     /// changing one swatch pins only that swatch, even when it matches a starter color.</summary>
     public static (TextBoxStyle Style, Color TextColor) ForShape(
