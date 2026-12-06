@@ -21,6 +21,34 @@ public sealed class CalloutPathTests
         Assert.Equal(4, path.Segments.Count(segment => segment.Control is not null));
     }
 
+    [Theory]
+    [InlineData(6)]
+    [InlineData(0)]
+    public void WedgeBaseSlidesAroundACornerWithoutJumping(double radius)
+    {
+        var body = new RectD(0, 0, 100, 50);
+        (PointD, PointD)? previous = null;
+        // Sweep the tip from above the top edge, round the top-right corner, to beside the right edge.
+        for (var step = 0; step <= 200; step++)
+        {
+            var angle = -Math.PI / 2 + Math.PI / 2 * step / 200;
+            var tip = new PointD(85 + 60 * Math.Cos(angle), 15 + 60 * Math.Sin(angle));
+            var path = CalloutGeometry.BuildPath(body, tip, radius, 24);
+            Assert.Equal(path.Start, path.Segments[^1].End);
+            var i = path.Segments.ToList().FindIndex(s => s.End == tip);
+            var first = i == 0 ? path.Start : path.Segments[i - 1].End;
+            var second = path.Segments[i + 1].End;
+            // Straddling a corner the base is a chord of the 24 px along the outline.
+            Assert.InRange(RotatableAnnotationGeometry.Distance(first, second), 16, 24.01);
+            if (previous is var (a, b))
+            {
+                Assert.True(RotatableAnnotationGeometry.Distance(a, first) < 2, $"step {step}: {a} -> {first}");
+                Assert.True(RotatableAnnotationGeometry.Distance(b, second) < 2, $"step {step}: {b} -> {second}");
+            }
+            previous = (first, second);
+        }
+    }
+
     [Fact]
     public void PointerThatFillsTheStraightEdgeOfAFractionalBodyStillAttaches()
     {
