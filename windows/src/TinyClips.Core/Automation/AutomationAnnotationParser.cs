@@ -30,7 +30,7 @@ public static class AutomationAnnotationParser
     {
         "type", "bounds", "points", "text", "color", "textColor", "fillColor", "lineWidth",
         "fontSize", "redactionLevel", "redactionStyle", "emoji", "pointerStyle", "opacity", "shadow",
-        "pointerWidth", "cornerRadius", "padding", "calloutShape", "calloutPointer",
+        "pointerWidth", "cornerRadius", "padding", "calloutShape", "calloutPointer", "look", "palette",
     };
 
     public const int MaximumCalloutTips = 16;
@@ -174,6 +174,24 @@ public static class AutomationAnnotationParser
             if (calloutShape == CalloutShape.Thought) throw Invalid($"{path}.calloutPointer is not used by thought callouts.");
             calloutPointer = ParseCalloutPointer(pointerNode, $"{path}.calloutPointer");
         }
+        var lookShape = tool == EditTool.Callout ? calloutShape : (CalloutShape?)null;
+        CalloutLook? look = null;
+        CalloutPalette? palette = null;
+        if (obj["look"] is not null || obj["palette"] is not null)
+        {
+            if (tool is not (EditTool.Text or EditTool.Callout)) throw Invalid($"{path}.look and palette are only used by text and callout.");
+            if (OptionalString(obj, "look", path) is { } lookId)
+            {
+                var looks = CalloutStyles.Looks(lookShape);
+                look = looks.FirstOrDefault(l => l.Id == lookId)
+                    ?? throw Invalid($"{path}.look must be one of {string.Join(", ", looks.Select(l => l.Id))} for this {(lookShape is null ? "text" : "callout shape")}.");
+            }
+            if (OptionalString(obj, "palette", path) is { } paletteId)
+            {
+                palette = CalloutStyles.Palette(paletteId, CalloutAppearance.AgentKey, fontSize ?? DefaultFontSize)
+                    ?? throw Invalid($"{path}.palette must be a palette id such as basic.current, status.info, or soft.blue.");
+            }
+        }
         var text = OptionalString(obj, "text", path);
         var emoji = OptionalString(obj, "emoji", path);
         var level = OptionalString(obj, "redactionLevel", path) switch
@@ -285,6 +303,22 @@ public static class AutomationAnnotationParser
                 annotation.Text = text;
                 annotation.Color = textColor ?? color;
                 annotation.FontSize = fontSize ?? DefaultFontSize;
+                if (look is not null || palette is not null)
+                {
+                    // A look and palette pin the whole style; explicit colors still win.
+                    var chosen = look ?? CalloutStyles.LookFor(null, fillColor is { A: > 0 } ? "box" : "plain");
+                    var applied = CalloutStyles.Apply(null, chosen,
+                        palette ?? CalloutStyles.Palette(CalloutStyles.DefaultPalette, CalloutAppearance.AgentKey, annotation.FontSize)!,
+                        CalloutAppearance.AgentKey, annotation.FontSize, CalloutPointerStyle.Wedge);
+                    annotation.Color = textColor ?? (obj["color"] is not null ? color : applied.Text);
+                    annotation.TextBoxStyle = applied.Style with
+                    {
+                        BackgroundColor = fillColor ?? applied.Style.BackgroundColor,
+                        Padding = chosen.Plain ? 0 : 8,
+                        CornerRadius = chosen.Plain ? 0 : 4,
+                    };
+                    break;
+                }
                 if (fillColor is { A: > 0 } background)
                 {
                     annotation.TextBoxStyle = new TextBoxStyle(TextBoxPreset.Custom, background, Color.FromArgb(0, 0, 0, 0), 0, 8, 4);
@@ -327,6 +361,20 @@ public static class AutomationAnnotationParser
                 {
                     starter.Style = starter.Style with { BorderColor = Color.FromArgb(255, 255, 255, 255), BorderWidth = 0 };
                 }
+                var pinned = look is not null || palette is not null;
+                if (pinned)
+                {
+                    // Without a look, a palette only recolors the wire default: no outline and a
+                    // wedge, or a 3 px outline on a thought bubble.
+                    var chosen = look ?? (calloutShape == CalloutShape.Thought
+                        ? CalloutStyles.LookFor(calloutShape, "bold")
+                        : new CalloutLook("wire", "Wire default", 0, CalloutPointerStyle.Wedge));
+                    var applied = CalloutStyles.Apply(calloutShape, chosen,
+                        palette ?? CalloutStyles.Palette(CalloutStyles.DefaultPalette, CalloutAppearance.AgentKey, annotation.FontSize)!,
+                        CalloutAppearance.AgentKey, annotation.FontSize, calloutPointer);
+                    starter = (applied.Style, applied.Text);
+                    if (obj["calloutPointer"] is null) calloutPointer = applied.Pointer;
+                }
                 annotation.Color = textColor ?? starter.TextColor;
                 annotation.PointerWidth = pointerWidth ?? 24;
                 annotation.HasExplicitCalloutPointerWidth = pointerWidth.HasValue;
@@ -337,6 +385,7 @@ public static class AutomationAnnotationParser
                     | (obj["lineWidth"] is not null ? TextStyleOverrides.BorderWidth : 0)
                     | (padding.HasValue ? TextStyleOverrides.Padding : 0)
                     | (cornerRadius.HasValue ? TextStyleOverrides.Radius : 0);
+                if (pinned) overrides = TextStyleOverrides.All;
                 annotation.TextBoxStyle = starter.Style with
                 {
                     Preset = overrides == 0 ? starter.Style.Preset : TextBoxPreset.Custom,

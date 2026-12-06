@@ -231,6 +231,37 @@ public sealed class AutomationCaptureTargetingTests
     }
 
     [Fact]
+    public void Annotations_MapLooksAndPalettes()
+    {
+        var parsed = Parse("""
+            [
+              {"type":"callout","bounds":{"x":10,"y":10,"width":100,"height":20},"points":[{"x":30,"y":80}],"text":"A","look":"crisp","palette":"status.info"},
+              {"type":"callout","bounds":{"x":10,"y":10,"width":100,"height":20},"points":[{"x":30,"y":80}],"text":"B","palette":"soft.green"},
+              {"type":"callout","bounds":{"x":10,"y":10,"width":100,"height":20},"points":[{"x":30,"y":80}],"text":"C","look":"dashed","calloutPointer":"dotted","fillColor":"#FF010203"},
+              {"type":"text","bounds":{"x":10,"y":10,"width":100,"height":20},"text":"D","look":"box","palette":"basic.black"},
+              {"type":"text","bounds":{"x":10,"y":10,"width":100,"height":20},"text":"E","palette":"soft.blue"}
+            ]
+            """);
+        var info = CalloutStyles.Palette("status.info", CalloutAppearance.AgentKey)!;
+        Assert.Equal((info.Fill, info.Outline, 1d, info.Text), (parsed[0].TextBoxStyle.BackgroundColor, parsed[0].TextBoxStyle.BorderColor,
+            parsed[0].TextBoxStyle.BorderWidth, parsed[0].Color));
+        Assert.Equal(CalloutPointerStyle.Arrow, parsed[0].CalloutPointer);
+        Assert.Equal((8d, 6d), (parsed[0].TextBoxStyle.Padding, parsed[0].TextBoxStyle.CornerRadius));
+        // A palette alone recolors the wire default: no outline, a wedge.
+        var green = CalloutStyles.Palette("soft.green", CalloutAppearance.AgentKey)!;
+        Assert.Equal((green.Fill, 0d, green.Text), (parsed[1].TextBoxStyle.BackgroundColor, parsed[1].TextBoxStyle.BorderWidth, parsed[1].Color));
+        Assert.Equal(CalloutPointerStyle.Wedge, parsed[1].CalloutPointer);
+        // Explicit pointer and colors win over the look.
+        Assert.Equal(CalloutPointerStyle.Dotted, parsed[2].CalloutPointer);
+        Assert.Equal(Windows.UI.Color.FromArgb(255, 1, 2, 3), parsed[2].TextBoxStyle.BackgroundColor);
+        Assert.Equal(TextBoxStyle.Ink, parsed[3].TextBoxStyle.BackgroundColor);
+        Assert.Equal(1, parsed[3].TextBoxStyle.BorderWidth);
+        Assert.Equal(Windows.UI.Color.FromArgb(255, 255, 255, 255), parsed[3].Color);
+        Assert.Equal(0, parsed[4].TextBoxStyle.BackgroundColor.A);
+        Assert.Equal(CalloutStyles.Palette("soft.blue", CalloutAppearance.AgentKey)!.Text, parsed[4].Color);
+    }
+
+    [Fact]
     public void Annotations_MapCalloutDefaultsAndSourcePixelOverrides()
     {
         var parsed = Parse("""
@@ -413,6 +444,11 @@ public sealed class AutomationCaptureTargetingTests
     [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","points":[{"x":1,"y":1}],"calloutPointer":{"tipEnd":"square"}}]""")]
     [InlineData("""[{"type":"callout","calloutShape":"thought","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","points":[{"x":1,"y":1}],"calloutPointer":"arrow"}]""")]
     [InlineData("""[{"type":"text","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","calloutPointer":"arrow"}]""")]
+    [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","points":[{"x":1,"y":1}],"look":"plain"}]""")]
+    [InlineData("""[{"type":"callout","calloutShape":"thought","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","points":[{"x":1,"y":1}],"look":"dashed"}]""")]
+    [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","points":[{"x":1,"y":1}],"palette":"rainbow"}]""")]
+    [InlineData("""[{"type":"text","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","look":"crisp"}]""")]
+    [InlineData("""[{"type":"rectangle","bounds":{"x":0,"y":0,"width":50,"height":10},"palette":"basic.black"}]""")]
     [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","points":[{"x":1,"y":1}],"pointerWidth":501}]""")]
     [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","points":[{"x":1,"y":1}],"padding":-1}]""")]
     [InlineData("""[{"type":"callout","bounds":{"x":0,"y":0,"width":50,"height":10},"text":"a","points":[{"x":1,"y":1}],"cornerRadius":501}]""")]
