@@ -310,13 +310,17 @@ public static class CalloutGeometry
         var outline = new RoundedOutline(body, radius);
         // Each wedge's base is centred on the outline point nearest its tip and follows the
         // outline, so it slides smoothly around a corner instead of jumping to the next edge.
+        // Bases that would overlap are spread apart along the outline.
         var half = Math.Min(pointerWidth / 2, outline.Length / 8);
-        var wedges = new List<(double From, PointD Tip)>();
-        foreach (var tip in tips)
-        {
-            if (Attachment(body, tip, radius, pointerWidth) is not null)
-                wedges.Add((outline.Nearest(tip) - half, tip));
-        }
+        var c = body.Center;
+        var anchors = tips
+            .Where(tip => Attachment(body, tip, radius, pointerWidth) is not null)
+            .Select(tip => (At: outline.Nearest(tip), Tip: tip))
+            // Tips nearest the same point (off a sharp corner) keep the order they go round in.
+            .OrderBy(a => a.At).ThenBy(a => Math.Atan2(a.Tip.Y - c.Y, a.Tip.X - c.X))
+            .ToList();
+        var spread = Spread(anchors.Select(a => a.At).ToArray(), 3 * half, outline.Length);
+        var wedges = anchors.Select((a, i) => (From: spread[i] - half, a.Tip)).ToList();
 
         // Start on the outline outside every base, so closing the contour never runs across one.
         var start = 0.0;
@@ -346,6 +350,33 @@ public static class CalloutGeometry
         }
         outline.Walk(start + at, start + outline.Length, segments);
         return new CalloutPath(outline.At(start), segments);
+    }
+
+    // Pushes sorted positions on a loop of this length apart until neighbours are at least
+    // `spacing` apart (or evenly spread when they do not fit), keeping their order, so wedge
+    // bases leave a gap between them like separate arrows do.
+    private static double[] Spread(double[] positions, double spacing, double length)
+    {
+        var n = positions.Length;
+        if (n < 2 || length <= 0) return positions;
+        spacing = Math.Min(spacing, length / n * 0.999);
+        var p = (double[])positions.Clone();
+        for (var pass = 0; pass < 500; pass++)
+        {
+            var moved = false;
+            for (var i = 0; i < n; i++)
+            {
+                var j = (i + 1) % n;
+                var next = p[j] + (j == 0 ? length : 0);
+                var overlap = spacing - (next - p[i]);
+                if (overlap <= 1e-6) continue;
+                p[i] -= overlap / 2;
+                p[j] += overlap / 2;
+                moved = true;
+            }
+            if (!moved) break;
+        }
+        return p;
     }
 
     /// <summary>
