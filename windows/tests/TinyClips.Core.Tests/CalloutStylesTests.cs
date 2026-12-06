@@ -38,7 +38,7 @@ public sealed class CalloutStylesTests
         var looks = CalloutStyles.Looks(CalloutShape.Rectangle);
         Assert.Equal(["crisp", "bold", "line", "wedge"], looks.Take(CalloutStyles.PrimaryLookCount).Select(l => l.Id));
         Assert.Equal(CalloutStyles.DefaultLook, looks[0].Id);
-        Assert.Equal(["plain", "box"], CalloutStyles.Looks(null).Select(l => l.Id));
+        Assert.Equal(["plain", "box", "bold"], CalloutStyles.Looks(null).Select(l => l.Id));
         Assert.All(CalloutStyles.Looks(CalloutShape.Thought), l => Assert.False(l.Plain));
         // A look from another shape keeps its outline weight.
         Assert.Equal("bold", CalloutStyles.LookFor(CalloutShape.Thought, "bold-wedge").Id);
@@ -82,6 +82,18 @@ public sealed class CalloutStylesTests
         var (style, text, _) = CalloutStyles.Apply(CalloutShape.Rectangle, CalloutStyles.LookFor(CalloutShape.Rectangle, "crisp"), palette, Key, 28, custom);
         Assert.Null(CalloutStyles.MatchLook(CalloutShape.Rectangle, style, custom));
         Assert.Equal(CalloutStyles.DefaultPalette, CalloutStyles.MatchPalette(CalloutShape.Rectangle, style, text, Key));
+    }
+
+    [Fact]
+    public void APickedPaletteIsStillShownWhenAnotherHasTheSameColors()
+    {
+        var picked = CalloutStyles.Palette("status.success-soft", Key)!;
+        var (style, text, _) = CalloutStyles.Apply(CalloutShape.Rectangle, CalloutStyles.LookFor(CalloutShape.Rectangle, "crisp"),
+            picked, Key, 28, CalloutPointerStyle.Arrow);
+        Assert.Equal("soft.green", CalloutStyles.MatchPalette(CalloutShape.Rectangle, style, text, Key));
+        Assert.Equal("status.success-soft", CalloutStyles.MatchPalette(CalloutShape.Rectangle, style, text, Key, prefer: "status.success-soft"));
+        // A group alone is enough to stay in it.
+        Assert.Equal("status.success-soft", CalloutStyles.MatchPalette(CalloutShape.Rectangle, style, text, Key, prefer: "status"));
     }
 
     [Fact]

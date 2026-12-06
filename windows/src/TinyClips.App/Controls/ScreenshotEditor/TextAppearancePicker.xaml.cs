@@ -69,7 +69,8 @@ public sealed partial class TextAppearancePicker : UserControl
         _shape = shape;
         _key = key;
         _lookId = CalloutStyles.MatchLook(shape, style, pointer);
-        _paletteId = CalloutStyles.MatchPalette(shape, style, ink, key, fontSize);
+        // Keep showing the palette (or at least the group) last picked when another has the same colors.
+        _paletteId = CalloutStyles.MatchPalette(shape, style, ink, key, fontSize, _paletteId ?? _groupId);
         var groups = CalloutStyles.Groups(key, fontSize);
         if (_paletteId is { } matched) _groupId = groups.First(g => g.Palettes.Any(p => p.Id == matched)).Id;
         _previewPalette = CalloutStyles.Palette(_paletteId, key, fontSize) ?? CalloutStyles.CurrentColors(style, ink, key, fontSize);
@@ -179,6 +180,7 @@ public sealed partial class TextAppearancePicker : UserControl
             chip.Click += (_, _) =>
             {
                 if (_isSyncing) return;
+                _paletteId = id;
                 PalettePicked?.Invoke(id);
             };
             _paletteChips.Add((id, chip));
@@ -228,7 +230,7 @@ public sealed partial class TextAppearancePicker : UserControl
         var (style, text, pointer) = CalloutStyles.Apply(shape, look, palette, key, 28, look.Pointer);
         style = style with { CornerRadius = 10, Padding = 0, BorderWidth = look.BorderWidth * 2 };
         var body = shape == CalloutShape.Thought ? new RectD(28, 6, 64, 40) : new RectD(28, 8, 64, 32);
-        var drawing = CalloutConnectorGeometry.Drawing(body, [new PointD(12, 80)], style, 22, shape.Value, pointer, 28);
+        var drawing = PreviewDrawing(body, style, shape.Value, pointer);
         var canvas = new Canvas { Width = 52, Height = 44 };
         var outline = look.BorderWidth > 0 ? new SolidColorBrush(palette.Outline) : null;
         canvas.Children.Add(new ShapesPath
@@ -246,6 +248,24 @@ public sealed partial class TextAppearancePicker : UserControl
         canvas.Children.Add(Line(body.X * scale + 6, body.Y * scale + (shape == CalloutShape.Thought ? 12 : 9), 10, lineBrush));
         host.Children.Add(canvas);
         return host;
+    }
+
+    // Every tile's pointer reaches the same point, whatever its end: an arrowhead's point, the
+    // far edge of a dot or the wedge's tip.
+    private static CalloutDrawing PreviewDrawing(RectD body, TextBoxStyle style, CalloutShape shape, CalloutPointerStyle pointer)
+    {
+        var target = new PointD(16.5, 75); // about 13% shorter than reaching the tile corner
+        var anchor = CalloutConnectorGeometry.BoundaryPoint(body, style.CornerRadius, shape, target);
+        var length = RotatableAnnotationGeometry.Distance(anchor, target);
+        var u = new PointD((target.X - anchor.X) / length, (target.Y - anchor.Y) / length);
+        var drawing = CalloutConnectorGeometry.Drawing(body, [target], style, 22, shape, pointer, 28);
+        var reach = Points(drawing).Max(p => (p.X - anchor.X) * u.X + (p.Y - anchor.Y) * u.Y);
+        if (reach - length < 0.5) return drawing;
+        var tip = new PointD(target.X - u.X * (reach - length), target.Y - u.Y * (reach - length));
+        return CalloutConnectorGeometry.Drawing(body, [tip], style, 22, shape, pointer, 28);
+
+        static IEnumerable<PointD> Points(CalloutDrawing d) =>
+            d.Body.SelectMany(p => p.Segments.Select(s => s.End).Prepend(p.Start)).Concat(d.Ink.SelectMany(p => p));
     }
 
     private static Microsoft.UI.Xaml.Shapes.Rectangle Line(double x, double y, double width, Brush brush)
