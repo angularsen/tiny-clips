@@ -109,9 +109,13 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   text box opens on release with the placeholder selected. Type above the live preview:
   `Enter` starts a line; `Ctrl+Enter` applies. **Callout** offers **None** (ordinary text),
   **Rectangle**, **Oval**, and **Thought bubble**. The inspector and dialog have the same shape
-  and style choices. **Solid** uses the current annotation color; **Outline** uses it around a
-  white fill. **Dark** and **Light** are neutral alternatives. Plain text also offers **Plain**,
-  without a box. Expand **Fill and outline** to adjust the fill, opacity, outline, padding,
+  and style choices, picked in two steps. **Look** sets the outline and pointer: **Crisp**,
+  **Bold outline**, **Line** and **Wedge**, with dashed, dotted, tapered and outline-free looks
+  under **More looks** (plain text offers **Plain** and **Box**). **Palette** sets text, fill and
+  outline colors together and keeps the look, so several callouts can share a look in
+  different colors: **Basic** starts with the current annotation color, and **Soft**, **Status**
+  (info, success, warning, error), **Nature**, **Cool**, **Warm** and **Color-blind safe**
+  (Okabe–Ito) follow. Expand **Fill and outline** to adjust the fill, opacity, outline, padding,
   corner radius (up to 100 px on rectangular boxes), or pointer size (0–120 px on callouts).
   New bubbles wrap at about 60% of the image width, then fit their widest line and center the text.
   Their padding, corners and initial pointer are sized for the font. Picking a style or adjusting
@@ -126,7 +130,7 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   middle, which moves only the bubble while every tip stays put, and a **+** grip on its bottom
   edge: click it to add an arrow pointing away from the others, or drag it to place the new arrow.
   Drop a tip on the bin in the middle of the bubble to remove that arrow. Overlapping arrows merge
-  into one shape with one outline. **Pointer** sets how every arrow of the callout is drawn:
+  into one shape with one outline. The look sets how every arrow of the callout is drawn; **Pointer details** also offers
   **Wedge** (the classic tail), **Arrow**, **Tapered arrow**, **Line** (ends in a dot),
   **Dashed arrow**, or **Dotted line**. Lines are part of the bubble: filled and outlined with it.
   **Pointer details** mixes a custom one: whether the line is part of the bubble or drawn in its
