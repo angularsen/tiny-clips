@@ -376,10 +376,18 @@ public sealed partial class TextEntryDialog : ContentDialog
             PreviewText.TextAlignment = TextAlignment.Center;
             PreviewText.TextWrapping = metrics.UsesSoftWrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
             var tip = new PointD(body.Center.X, body.Bottom + (_pointerWidth > 0 ? CalloutAppearance.InitialTailLength(_placedFontSize ?? PreviewFontSize) : 0));
+            // Draw the pointer the callout will get: a wedge, or a line with its ends.
+            var pointer = shape is CalloutShape.Rectangle or CalloutShape.Oval ? _pointer : CalloutPointerStyle.Wedge;
+            var drawing = CalloutConnectorGeometry.Drawing(body, [tip], _textBoxStyle, _pointerWidth, shape, pointer, PreviewFontSize);
+            var reach = drawing.Body.SelectMany(c => c.Segments.Select(x => x.End).Prepend(c.Start))
+                .Concat(drawing.Ink.SelectMany(i => i)).Select(p => p.Y).DefaultIfEmpty(tip.Y).Max();
             PreviewContent.Width = body.Right + half;
-            PreviewContent.Height = tip.Y + half;
+            PreviewContent.Height = Math.Max(body.Bottom, reach) + half;
             PreviewContour.Visibility = Visibility.Visible;
-            PreviewContour.Data = CalloutXamlGeometry.Create(body, [tip], _textBoxStyle, _pointerWidth, shape);
+            PreviewContour.Data = CalloutXamlGeometry.Body(drawing);
+            PreviewInk.Visibility = drawing.Ink.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            PreviewInk.Data = drawing.Ink.Count > 0 ? CalloutXamlGeometry.Ink(drawing) : null;
+            PreviewInk.Fill = new SolidColorBrush(CalloutPointerStyle.InkColor(_textBoxStyle));
             PreviewContour.Fill = new SolidColorBrush(_textBoxStyle.BackgroundColor);
             PreviewContour.Stroke = new SolidColorBrush(_textBoxStyle.BorderColor);
             PreviewContour.StrokeThickness = _textBoxStyle.BorderWidth;
@@ -396,6 +404,7 @@ public sealed partial class TextEntryDialog : ContentDialog
         PreviewText.ClearValue(TextBlock.TextAlignmentProperty);
         PreviewText.TextWrapping = TextWrapping.NoWrap;
         PreviewContour.Visibility = Visibility.Collapsed;
+        PreviewInk.Visibility = Visibility.Collapsed;
         PreviewBox.HorizontalAlignment = HorizontalAlignment.Center;
         PreviewBox.VerticalAlignment = VerticalAlignment.Center;
         PreviewBox.Margin = new Thickness(0);

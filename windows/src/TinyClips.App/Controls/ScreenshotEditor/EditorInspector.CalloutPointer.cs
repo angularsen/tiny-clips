@@ -66,7 +66,7 @@ public sealed partial class EditorInspector
             var chip = new ToggleButton
             {
                 Width = 56,
-                Height = 40,
+                Height = 48,
                 Padding = new Thickness(0),
                 Content = PointerPreview(CalloutPointerStyle.For(preset)),
             };
@@ -79,15 +79,15 @@ public sealed partial class EditorInspector
         }
     }
 
-    /// <summary>A small outlined callout drawn with the real geometry, pointing down-left.</summary>
+    /// <summary>A small outlined callout drawn with the real geometry, pointing down-left. It
+    /// matches the look tiles, so every pointer reaches the same point.</summary>
     private static Canvas PointerPreview(CalloutPointerStyle style)
     {
         const double scale = 0.5;
-        var body = new RectD(36, 6, 56, 32);
-        var outline = TextBoxStyle.Plain with { BorderWidth = 3, CornerRadius = 8, BorderColor = Microsoft.UI.Colors.Black };
-        var drawing = CalloutConnectorGeometry.Drawing(body, [new PointD(10, 70)], outline, 20, CalloutShape.Rectangle, style, 22);
+        var outline = TextBoxStyle.Plain with { BorderWidth = 3, CornerRadius = 10, BorderColor = Microsoft.UI.Colors.Black };
+        var drawing = TextAppearancePicker.PreviewDrawing(TextAppearancePicker.PreviewBody, outline, CalloutShape.Rectangle, style);
         var brush = (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"];
-        var canvas = new Canvas { Width = 52, Height = 38, IsHitTestVisible = false };
+        var canvas = new Canvas { Width = 52, Height = 44, IsHitTestVisible = false };
         canvas.Children.Add(new ShapesPath
         {
             Data = CalloutXamlGeometry.Body(drawing, scale),
