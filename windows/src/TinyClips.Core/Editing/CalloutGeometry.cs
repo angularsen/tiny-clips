@@ -213,6 +213,13 @@ public static class CalloutGeometry
         return new(start, segments);
     }
 
+    public const int MaximumThoughtDots = 12;
+
+    /// <summary>
+    /// The thought trail: dots shrinking from the cloud to the tip. A short trail has three; a
+    /// longer one adds dots so the space between neighbours stays about one dot wide instead of
+    /// stretching when the dots reach their maximum size.
+    /// </summary>
     private static IEnumerable<(PointD Center, double Radius)> ThoughtDots(RectD body, PointD tip, double width)
     {
         var distance = EllipseDistance(body, tip);
@@ -221,12 +228,32 @@ public static class CalloutGeometry
         var boundary = new PointD(c.X + (tip.X - c.X) / distance, c.Y + (tip.Y - c.Y) / distance);
         var gap = RotatableAnnotationGeometry.Distance(boundary, tip);
         var radius = Math.Min(width / 2, gap * 0.14);
-        PointD Along(double fraction) => new(boundary.X + (tip.X - boundary.X) * fraction,
-            boundary.Y + (tip.Y - boundary.Y) * fraction);
         if (radius <= 0) yield break;
-        yield return (Along(0.22), radius);
-        yield return (Along(0.55), radius * 0.66);
-        yield return (Along(1 - radius * 0.40 / gap), radius * 0.40);
+        PointD Along(double length) => new(boundary.X + (tip.X - boundary.X) * length / gap,
+            boundary.Y + (tip.Y - boundary.Y) * length / gap);
+        double Radius(int i, int n) => radius * Math.Pow(0.4, i / (double)(n - 1));
+
+        // The first dot sits as close to the cloud on a long trail as on a short one.
+        var start = Math.Min(0.22 * gap, 1.6 * radius);
+        var count = 3;
+        for (; count < MaximumThoughtDots; count++)
+        {
+            // Centre-to-centre spacing over the sum of neighbouring radii. Two leaves a gap of
+            // about one dot between neighbours, which is what three dots have on a short trail.
+            var end = gap - Radius(count - 1, count);
+            var pairs = 0.0;
+            for (var i = 0; i < count - 1; i++) pairs += Radius(i, count) + Radius(i + 1, count);
+            if ((end - start) / pairs <= 2.05) break;
+        }
+        var last = gap - Radius(count - 1, count);
+        var total = 0.0;
+        for (var i = 0; i < count - 1; i++) total += Radius(i, count) + Radius(i + 1, count);
+        var at = start;
+        for (var i = 0; i < count; i++)
+        {
+            yield return (Along(at), Radius(i, count));
+            if (i < count - 1) at += (last - start) * (Radius(i, count) + Radius(i + 1, count)) / total;
+        }
     }
 
     /// <summary>Test each filled contour separately; the spaces between thought dots are not a tail.</summary>

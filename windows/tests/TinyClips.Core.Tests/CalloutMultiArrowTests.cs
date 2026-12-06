@@ -91,9 +91,21 @@ public sealed class CalloutMultiArrowTests
     [Fact]
     public void ThoughtBubbleGetsDotsForEveryTip()
     {
-        PointD[] tips = [new(-150, -80), new(350, 180)];
+        PointD[] tips = [new(-40, -30), new(240, 130)];
         var paths = CalloutGeometry.Contours(Body, tips, 6, 24, CalloutShape.Thought);
         Assert.Equal(1 + 3 * tips.Length, paths.Count);
+    }
+
+    [Fact]
+    public void LongThoughtTrailsAddDotsInsteadOfSpreadingThem()
+    {
+        int Dots(PointD tip) => CalloutGeometry.Contours(Body, [tip], 6, 24, CalloutShape.Thought).Count - 1;
+        var c = new PointD(Body.Center.X, Body.Bottom);
+        Assert.Equal(3, Dots(new(c.X, c.Y + 60)));
+        var medium = Dots(new(c.X, c.Y + 200));
+        var far = Dots(new(c.X, c.Y + 400));
+        Assert.InRange(medium, 4, CalloutGeometry.MaximumThoughtDots);
+        Assert.InRange(far, medium + 1, CalloutGeometry.MaximumThoughtDots);
     }
 
     [Fact]

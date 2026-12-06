@@ -59,30 +59,38 @@ public sealed class CalloutShapeTests
     }
 
     [Fact]
-    public void ThoughtHasIrregularCloudPuffsAndThreeSeparateShrinkingCircles()
+    public void ThoughtHasIrregularCloudPuffsAndSeparateShrinkingCircles()
     {
         var body = new RectD(100, 100, 200, 120);
         var tip = new PointD(500, 160);
         var paths = CalloutGeometry.Contours(body, tip, 6, 24, CalloutShape.Thought);
-        Assert.Equal(4, paths.Count);
         Assert.True(paths[0].Segments.Select(p => p.Arc!.Value.RadiusX).Distinct().Count() >= 10);
-        foreach (var (path, (x, radius)) in paths.Skip(1).Zip(new[] { (344d, 12d), (410d, 7.92), (495.2, 4.8) }))
+        var dots = paths.Skip(1).Select(path =>
         {
             Assert.Equal(path.Start, path.Segments[^1].End);
-            Assert.All(path.Segments, s =>
-            {
-                var arc = s.Arc!.Value;
-                Assert.Equal(x, arc.Center.X, 8);
-                Assert.Equal(160, arc.Center.Y);
-                Assert.Equal(radius, arc.RadiusX, 8);
-                Assert.Equal(radius, arc.RadiusY, 8);
-            });
+            var arc = path.Segments[0].Arc!.Value;
+            Assert.All(path.Segments, s => Assert.Equal((arc.Center, arc.RadiusX), (s.Arc!.Value.Center, s.Arc!.Value.RadiusY)));
+            return (X: arc.Center.X, Y: arc.Center.Y, R: arc.RadiusX);
+        }).ToArray();
+        // A 200 px trail gets more than three dots, shrinking from 12 px to 40% of that at the tip.
+        Assert.InRange(dots.Length, 4, CalloutGeometry.MaximumThoughtDots);
+        Assert.All(dots, d => Assert.Equal(160, d.Y, 8));
+        Assert.Equal(12, dots[0].R, 8);
+        Assert.Equal(4.8, dots[^1].R, 8);
+        Assert.Equal(500 - 4.8, dots[^1].X, 8);
+        for (var i = 1; i < dots.Length; i++)
+        {
+            Assert.True(dots[i].R < dots[i - 1].R);
+            // Neighbours never touch, and the space between them stays within about one dot.
+            var clear = dots[i].X - dots[i - 1].X - dots[i].R - dots[i - 1].R;
+            Assert.InRange(clear, 0.5, 1.1 * (dots[i].R + dots[i - 1].R));
         }
         bool Hit(PointD p) => CalloutGeometry.Contains(body, tip, 6, 24, CalloutShape.Thought, p, 6);
         Assert.True(Hit(body.Center));
-        Assert.True(Hit(new(344, 160)));
+        Assert.True(Hit(new(dots[0].X, 160)));
         Assert.True(Hit(tip));
-        Assert.False(Hit(new(380, 160))); // Between dots, not a triangle.
+        // Between dots, not a triangle.
+        Assert.False(Hit(new((dots[0].X + dots[0].R + dots[1].X - dots[1].R) / 2, 160 + dots[0].R + 4)));
         Assert.False(Hit(new(102, 102))); // Empty corner outside the cloud.
     }
 
