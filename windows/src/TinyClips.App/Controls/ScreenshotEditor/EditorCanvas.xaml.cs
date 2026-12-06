@@ -2146,7 +2146,7 @@ public sealed partial class EditorCanvas : UserControl
 
         if (tool == EditTool.Text)
         {
-            if (_controller.TextShapeDefault.HasValue && _controller.BeginCalloutDraft(pixel) is not null)
+            if (_controller.BeginCalloutDraft(pixel) is not null)
             {
                 _calloutDrafting = true;
                 _calloutDraftDragged = false;
@@ -2232,7 +2232,8 @@ public sealed partial class EditorCanvas : UserControl
             if (!_calloutDraftDragged && Distance(p, _calloutDraftStart) >= CalloutDraftDragDistance)
                 _calloutDraftDragged = true;
             if (_calloutDraftDragged)
-                _controller.UpdateCalloutDraft(_controller.CanvasToPixel(p, ImageHost.ActualWidth, ImageHost.ActualHeight));
+                _controller.UpdateCalloutDraft(_controller.CanvasToPixel(p, ImageHost.ActualWidth, ImageHost.ActualHeight),
+                    _controller.CanvasToPixel(_calloutDraftStart, ImageHost.ActualWidth, ImageHost.ActualHeight));
             return;
         }
 
@@ -2414,17 +2415,18 @@ public sealed partial class EditorCanvas : UserControl
         }
     }
 
-    /// <summary>Asks for the text of the dragged-out callout preview. Its placeholder text is
+    /// <summary>Asks for the text of the dragged-out text or callout preview. Its placeholder text is
     /// selected, so typing replaces it. Cancel discards the preview.</summary>
     private async void FinishCalloutDraft()
     {
-        if (_controller.Bitmap is not { } bitmap || _controller.ActiveAnnotation is not { Tool: EditTool.Callout } draft) return;
+        if (_controller.Bitmap is not { } bitmap || _controller.ActiveAnnotation is not { Tool: EditTool.Callout or EditTool.Text } draft) return;
         var dialog = new TextEntryDialog(
             EditorFonts.Choices, draft.Text, draft.FontFamily, draft.FontSize, draft.Color,
             draft.Bold, draft.Italic, draft.Underline, draft.Strikethrough, draft.TextBoxStyle,
             isEdit: false, shape: draft.TextShape, pointerWidth: _controller.CalloutPointerWidthDefault,
             hasExplicitPointerWidth: _controller.CalloutPointerWidthOverride.HasValue,
-            key: _controller.StrokeColor, imageWidth: bitmap.PixelWidth, selectAllText: true, pointer: draft.CalloutPointer)
+            key: _controller.StrokeColor, imageWidth: bitmap.PixelWidth, selectAllText: true,
+            pointer: draft.Tool == EditTool.Callout ? draft.CalloutPointer : _controller.CalloutPointerDefault)
         {
             XamlRoot = XamlRoot,
         };

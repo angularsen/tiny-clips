@@ -55,14 +55,14 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   a **video trimmer**, and a **GIF trimmer**, each openable automatically after capture. `Esc`
   closes each of them, asking first unless **Confirm before closing editors with Esc** is turned
   off in General settings; in the editor it clears a crop selection first.
-  In **Text** (`T`), click the image or choose **Add text at center**. With a callout shape
-  chosen, you can instead press where the arrow should point and drag the bubble into place; the
-  text box opens on release with the placeholder selected. Type above the live preview:
+  In **Text** (`T`), click the image or choose **Add text at center**. You can instead press and
+  drag: a callout's arrow points where you pressed while you drag the bubble into place, and plain
+  text moves with the pointer. The text box opens on release with the placeholder selected. Type above the live preview:
   `Enter` starts a line; `Ctrl+Enter` applies. **Callout** offers **None** (ordinary text),
   **Rectangle**, **Oval**, and **Thought bubble**. The inspector and dialog have the same shape
   and style choices, picked in two steps. **Look** sets the outline and pointer: **Crisp**,
   **Bold outline**, **Line** and **Wedge**, with dashed, dotted, tapered and outline-free looks
-  under **More looks** (plain text offers **Plain** and **Box**). **Palette** sets text, fill and
+  under **More looks** (plain text offers **Plain**, **Box** and **Bold outline**). **Palette** sets text, fill and
   outline colors together and keeps the look, so several callouts can share a look in
   different colors: **Basic** starts with the current annotation color, and **Soft**, **Status**
   (info, success, warning, error), **Nature**, **Cool**, **Warm** and **Color-blind safe**

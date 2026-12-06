@@ -1851,14 +1851,34 @@ internal sealed class EditorController : IDisposable
     // Set when the draft was placed by a plain click, so the final text is laid out the same way.
     private Point? _calloutDraftClickPoint;
 
-    /// <summary>Starts an uncommitted callout preview (the <see cref="ActiveAnnotation"/>) with its
-    /// tip at the press point, using the current text defaults and placeholder text. Returns null
-    /// when the Text tool has no callout shape selected or nothing fits.</summary>
+    // Where a plain text draft's top-left corner was when the drag began.
+    private Point _textDraftOrigin;
+
+    /// <summary>Starts an uncommitted text or callout preview (the <see cref="ActiveAnnotation"/>)
+    /// with the current text defaults and placeholder text: a callout with its tip at the press
+    /// point, plain text with its top-left corner there. Returns null when nothing fits.</summary>
     public Annotation? BeginCalloutDraft(Point tipPixel)
     {
-        if (_bitmap is null || TextShapeDefault is not { } shape) return null;
+        if (_bitmap is null) return null;
         CancelActiveAnnotation();
         _calloutDraftClickPoint = null;
+        if (TextShapeDefault is not { } shape)
+        {
+            var text = new Annotation
+            {
+                Tool = EditTool.Text,
+                Bounds = new Rect(tipPixel.X, tipPixel.Y, 0, 0),
+                Thickness = StrokeThickness,
+            };
+            new AnnotationText(CalloutDraftText, TextFontFamily, TextFontSize, TextColorDefault, TextBold, TextItalic,
+                TextUnderline, TextStrikethrough, TextBoxStyleDefault, null, CalloutPointerWidthDefault,
+                CalloutPointerWidthOverride.HasValue).ApplyTo(text);
+            UpdateTextBounds(text);
+            _textDraftOrigin = tipPixel;
+            ActiveAnnotation = text;
+            AnnotationVisualInvalidated?.Invoke(this, text);
+            return text;
+        }
         // Pick up a style chosen on another callout since the tool was selected.
         SetTextShapeDefault(shape);
         var ann = new Annotation
@@ -1880,10 +1900,19 @@ internal sealed class EditorController : IDisposable
         return ann;
     }
 
-    /// <summary>Moves the draft's body to be centered on a point; the tip stays where the drag began.</summary>
-    public void UpdateCalloutDraft(Point bodyCenterPixel)
+    /// <summary>Moves a callout draft's body to be centered on a point while the tip stays where
+    /// the drag began, or moves a text draft with the pointer.</summary>
+    public void UpdateCalloutDraft(Point bodyCenterPixel, Point startPixel)
     {
-        if (_bitmap is null || ActiveAnnotation is not { Tool: EditTool.Callout } ann || ann.Points.Count != 1) return;
+        if (_bitmap is null) return;
+        if (ActiveAnnotation is { Tool: EditTool.Text } text)
+        {
+            text.Bounds = new Rect(_textDraftOrigin.X + bodyCenterPixel.X - startPixel.X,
+                _textDraftOrigin.Y + bodyCenterPixel.Y - startPixel.Y, text.Bounds.Width, text.Bounds.Height);
+            AnnotationVisualInvalidated?.Invoke(this, text);
+            return;
+        }
+        if (ActiveAnnotation is not { Tool: EditTool.Callout } ann || ann.Points.Count != 1) return;
         var tip = new PointD(ann.Points[0].X, ann.Points[0].Y);
         if (CalloutLayout.TryPlaceWithTip(ann, new(bodyCenterPixel.X, bodyCenterPixel.Y), tip, _bitmap.PixelWidth,
             _bitmap.PixelHeight, CalloutTextMetrics.Measure, CalloutTextMetrics.NaturalWidth(ann), InteractiveCalloutFitBounds()))
@@ -1906,7 +1935,19 @@ internal sealed class EditorController : IDisposable
     public bool TryCommitCalloutDraft(AnnotationText text, out string error)
     {
         error = CalloutFitError;
-        if (_bitmap is null || ActiveAnnotation is not { Tool: EditTool.Callout } ann) return false;
+        if (_bitmap is null) return false;
+        if (ActiveAnnotation is { Tool: EditTool.Text } draft)
+        {
+            // Plain text keeps the draft's top-left corner; a callout chosen in the dialog is
+            // centered where the draft was.
+            var at = text.Shape.HasValue
+                ? new Point(draft.Bounds.X + draft.Bounds.Width / 2, draft.Bounds.Y + draft.Bounds.Height / 2)
+                : new Point(draft.Bounds.X, draft.Bounds.Y);
+            if (!TryAddTextAnnotation(at, text, out error)) return false;
+            CancelActiveAnnotation();
+            return true;
+        }
+        if (ActiveAnnotation is not { Tool: EditTool.Callout } ann) return false;
         var body = ToRectD(ann.Bounds);
         if (text.Shape is not { } shape)
         {
