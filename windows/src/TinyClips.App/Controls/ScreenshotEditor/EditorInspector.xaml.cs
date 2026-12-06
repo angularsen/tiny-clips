@@ -97,7 +97,8 @@ public sealed partial class EditorInspector : UserControl
         _controller = controller;
         AppearancePicker.Configure("EditorText", showNames: false);
         AppearancePicker.ShapePicked += shape => { if (!_inspectorInitializing) _controller.SetTextShape(shape); };
-        AppearancePicker.StylePicked += OnTextPresetPicked;
+        AppearancePicker.LookPicked += id => OnTextAppearancePicked(() => _controller.ApplyTextLook(id));
+        AppearancePicker.PalettePicked += id => OnTextAppearancePicked(() => _controller.ApplyTextPalette(id));
 
         AnnotationColorPicker.Color = controller.StrokeColor;
         NumberColorPicker.Color = controller.NumberTextColor;
@@ -832,7 +833,8 @@ public sealed partial class EditorInspector : UserControl
         var shape = selected is null ? _controller.TextShapeDefault : selected.TextShape;
         var color = selected?.Color ?? _controller.TextColorDefault;
         var custom = AppearancePicker.Show(shape, style, color, _controller.StrokeColor,
-            selected?.FontSize ?? _controller.TextFontSize) == TextBoxPreset.Custom;
+            selected?.FontSize ?? _controller.TextFontSize,
+            selected is { Tool: EditTool.Callout } ? selected.CalloutPointer : _controller.CalloutPointerDefault);
         // Open the details for a custom style when the selection changes, and when an edit makes
         // the style custom. Never close them under the user: dragging a slider back to a
         // preset's value would otherwise collapse the drawer mid-drag.
@@ -1161,13 +1163,13 @@ public sealed partial class EditorInspector : UserControl
         UpdateInspectorHeaders();
     }
 
-    private void OnTextPresetPicked(TextBoxPreset preset)
+    private void OnTextAppearancePicked(Action apply)
     {
         if (_inspectorInitializing) return;
-        _controller.ApplyTextBoxPreset(preset);
-        SyncTextBoxStyle(_controller.SelectedAnnotation is { Tool: EditTool.Text or EditTool.Callout } selected
-            ? selected.TextBoxStyle
-            : _controller.TextBoxStyleDefault);
+        apply();
+        var selected = _controller.SelectedAnnotation is { Tool: EditTool.Text or EditTool.Callout } ann ? ann : null;
+        SyncTextBoxStyle(selected?.TextBoxStyle ?? _controller.TextBoxStyleDefault);
+        ShowCalloutPointer(selected?.CalloutPointer ?? _controller.CalloutPointerDefault);
     }
 
     private void OnTextBackgroundColorChanged(object? sender, Color color)

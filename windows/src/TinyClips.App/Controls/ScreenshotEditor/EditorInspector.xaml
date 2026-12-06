@@ -387,16 +387,15 @@
                         <local:SwatchColorPicker x:Name="TextInkPicker" IsAlphaEnabled="True"
                             AutomationProperties.AutomationId="EditorTextInk" AutomationProperties.Name="Text color" ColorChanged="OnColorChanged" />
                     </StackPanel>
-                    <!--  Callout pointer style (chips follow CalloutPointerPreset; Custom has no chip)  -->
+                    <!--  Callout pointer details: preset chips follow CalloutPointerPreset (Custom has no chip). The look picker sets the pointer too.  -->
                     <StackPanel x:Name="CalloutPointerSection" Spacing="6">
-                        <TextBlock Text="Pointer" />
-                        <VariableSizedWrapGrid x:Name="CalloutPointerPresetGrid" ItemHeight="44" ItemWidth="60"
-                            MaximumRowsOrColumns="4" Orientation="Horizontal"
-                            AutomationProperties.AutomationId="EditorCalloutPointerPresets" AutomationProperties.Name="Pointer style" />
                         <Expander x:Name="CalloutPointerDetailsExpander" Header="Pointer details" HorizontalAlignment="Stretch"
                                   HorizontalContentAlignment="Stretch" Padding="8,8,8,10"
                                   AutomationProperties.AutomationId="EditorCalloutPointerDetails" AutomationProperties.Name="Pointer details">
                             <StackPanel Spacing="10">
+                                <VariableSizedWrapGrid x:Name="CalloutPointerPresetGrid" ItemHeight="44" ItemWidth="60"
+                                    MaximumRowsOrColumns="4" Orientation="Horizontal"
+                                    AutomationProperties.AutomationId="EditorCalloutPointerPresets" AutomationProperties.Name="Pointer style" />
                                 <ComboBox x:Name="CalloutPointerKindCombo" Header="Type" HorizontalAlignment="Stretch"
                                     AutomationProperties.AutomationId="EditorCalloutPointerKind" SelectionChanged="OnCalloutPointerDetailChanged">
                                     <ComboBoxItem Content="Wedge" />

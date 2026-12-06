@@ -10,21 +10,6 @@
             <Setter Property="MinHeight" Value="32" />
             <Setter Property="HorizontalContentAlignment" Value="Center" />
         </Style>
-        <!--  Five of these share the narrow side panel, so each stays about 30px wide.  -->
-        <DataTemplate x:Key="ChipPreview">
-            <Grid Padding="0,2" RowSpacing="2">
-                <Grid.RowDefinitions><RowDefinition /><RowDefinition Height="2" /></Grid.RowDefinitions>
-                <Border Padding="1" CornerRadius="5" Background="{ThemeResource LayerFillColorDefaultBrush}"
-                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                    <Border x:Name="SampleBox" Width="24" Height="20" CornerRadius="4">
-                        <TextBlock x:Name="SampleInk" Text="Aa" FontSize="12" FontWeight="SemiBold"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
-                </Border>
-                <Border x:Name="SelectedMark" Grid.Row="1" Width="12" CornerRadius="1"
-                        Background="{ThemeResource TextFillColorPrimaryBrush}" Visibility="Collapsed" />
-            </Grid>
-        </DataTemplate>
     </UserControl.Resources>
     <StackPanel Spacing="12">
         <StackPanel Spacing="4">
@@ -64,20 +49,25 @@
         </StackPanel>
         <StackPanel Spacing="4">
             <Grid>
-                <TextBlock Text="Style" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <TextBlock Text="Look" Style="{StaticResource BodyStrongTextBlockStyle}" />
                 <TextBlock x:Name="CustomLabel" Text="Custom" Visibility="Collapsed" HorizontalAlignment="Right"
                            VerticalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </Grid>
-            <studio:StudioSegmented x:Name="StyleGroup" HorizontalAlignment="Stretch" AutomationProperties.Name="Text style"
-                ItemContainerStyle="{StaticResource SmallSegment}" IsItemClickEnabled="True"
-                ItemClick="OnStyleClick" SelectionChanged="OnStyleChanged" PreviewKeyDown="OnGroupKeyDown">
-                <controls:SegmentedItem Tag="Plain" AutomationProperties.Name="Plain style" ToolTipService.ToolTip="Plain" />
-                <controls:SegmentedItem Tag="Solid" AutomationProperties.Name="Solid style" ToolTipService.ToolTip="Solid" />
-                <controls:SegmentedItem Tag="Outline" AutomationProperties.Name="Outline style" ToolTipService.ToolTip="Outline" />
-                <controls:SegmentedItem Tag="Dark" AutomationProperties.Name="Dark style" ToolTipService.ToolTip="Dark" />
-                <controls:SegmentedItem Tag="Light" AutomationProperties.Name="Light style" ToolTipService.ToolTip="Light" />
-            </studio:StudioSegmented>
+            <!--  Looks follow CalloutStyles.Looks; the first PrimaryLookCount are always shown.  -->
+            <VariableSizedWrapGrid x:Name="LookGrid" Orientation="Horizontal" MaximumRowsOrColumns="4"
+                ItemWidth="60" ItemHeight="52" AutomationProperties.Name="Look" />
+            <HyperlinkButton x:Name="MoreLooksButton" Padding="0,2" Click="OnMoreLooksClick"
+                AutomationProperties.Name="More looks" />
+            <VariableSizedWrapGrid x:Name="MoreLookGrid" Orientation="Horizontal" MaximumRowsOrColumns="4"
+                ItemWidth="60" ItemHeight="52" Visibility="Collapsed" AutomationProperties.Name="Additional looks" />
+        </StackPanel>
+        <StackPanel Spacing="6">
+            <TextBlock Text="Palette" Style="{StaticResource BodyStrongTextBlockStyle}" />
+            <ComboBox x:Name="PaletteGroupCombo" HorizontalAlignment="Stretch" AutomationProperties.Name="Palette group"
+                SelectionChanged="OnPaletteGroupChanged" />
+            <VariableSizedWrapGrid x:Name="PaletteGrid" Orientation="Horizontal" MaximumRowsOrColumns="6"
+                ItemWidth="40" ItemHeight="36" AutomationProperties.Name="Palette" />
         </StackPanel>
     </StackPanel>
 </UserControl>
