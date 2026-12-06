@@ -53,6 +53,7 @@ public static class CalloutStyles
     [
         new("plain", "Plain", 0, CalloutPointerStyle.Wedge, Plain: true),
         new("box", "Box", 1, CalloutPointerStyle.Wedge),
+        new("bold", "Bold outline", 3, CalloutPointerStyle.Wedge),
     ];
 
     public static IReadOnlyList<CalloutLook> Looks(CalloutShape? shape) => shape switch
@@ -68,9 +69,9 @@ public static class CalloutStyles
     {
         var looks = Looks(shape);
         if (looks.FirstOrDefault(l => l.Id == id) is { } exact) return exact;
-        if (shape is null) return id == "plain" ? s_textLooks[0] : s_textLooks[1];
+        if (shape is null && id == "plain") return s_textLooks[0];
         var width = s_calloutLooks.Concat(s_thoughtLooks).Concat(s_textLooks).FirstOrDefault(l => l.Id == id)?.BorderWidth ?? 1;
-        return looks.FirstOrDefault(l => l.BorderWidth == width) ?? looks[0];
+        return looks.FirstOrDefault(l => !l.Plain && l.BorderWidth == width) ?? looks.First(l => !l.Plain);
     }
 
     private static Color Rgb(uint rgb) => Color.FromArgb(255, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
@@ -206,10 +207,17 @@ public static class CalloutStyles
         return null;
     }
 
-    public static string? MatchPalette(CalloutShape? shape, TextBoxStyle style, Color text, Color key, double fontSize = 28)
+    /// <summary>The palette these colors come from. Several palettes can share colors (Status
+    /// "Success, soft" is Soft "Green"), so <paramref name="prefer"/>, a palette or group id, is
+    /// tried first: the picker keeps showing the one that was picked.</summary>
+    public static string? MatchPalette(CalloutShape? shape, TextBoxStyle style, Color text, Color key, double fontSize = 28,
+        string? prefer = null)
     {
         var plain = shape is null && style.BackgroundColor.A == 0 && style.BorderWidth == 0;
-        foreach (var palette in Palettes(key, fontSize))
+        var group = prefer is null ? null : prefer.Split('.')[0] + ".";
+        var palettes = Palettes(key, fontSize)
+            .OrderBy(p => p.Id == prefer ? 0 : group is not null && p.Id.StartsWith(group, StringComparison.Ordinal) ? 1 : 2);
+        foreach (var palette in palettes)
         {
             if (plain ? PlainTextColor(palette) == text
                 : palette.Fill == style.BackgroundColor && palette.Text == text
