@@ -833,7 +833,11 @@ public sealed partial class EditorInspector : UserControl
         var color = selected?.Color ?? _controller.TextColorDefault;
         var custom = AppearancePicker.Show(shape, style, color, _controller.StrokeColor,
             selected?.FontSize ?? _controller.TextFontSize) == TextBoxPreset.Custom;
-        if (custom != _isCustomTextStyle || selected != _detailsOwner) TextDetailsExpander.IsExpanded = custom;
+        // Open the details for a custom style when the selection changes, and when an edit makes
+        // the style custom. Never close them under the user: dragging a slider back to a
+        // preset's value would otherwise collapse the drawer mid-drag.
+        if (selected != _detailsOwner) TextDetailsExpander.IsExpanded = custom;
+        else if (custom && !_isCustomTextStyle) TextDetailsExpander.IsExpanded = true;
         _isCustomTextStyle = custom;
         _detailsOwner = selected;
         TextInkPicker.Color = color;
