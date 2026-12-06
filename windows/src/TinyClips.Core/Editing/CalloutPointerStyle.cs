@@ -61,9 +61,9 @@ public readonly record struct CalloutPointerStyle(
     public const double MaximumHeadScale = 3;
 
     public static readonly CalloutPointerStyle Wedge = new(CalloutPointerKind.Wedge, CalloutLineDash.Solid, CalloutLineEnd.None, CalloutLineEnd.None, 0, 0, 0, 1, false);
-    public static readonly CalloutPointerStyle Arrow = Connector(CalloutLineDash.Solid, CalloutLineEnd.Arrow);
+    public static readonly CalloutPointerStyle Arrow = Connector(CalloutLineDash.Solid, CalloutLineEnd.Arrow) with { HeadScale = 0.7 };
     public static readonly CalloutPointerStyle Tapered = Connector(CalloutLineDash.Solid, CalloutLineEnd.Arrow) with { Taper = 0.6, HeadScale = 1.15 };
-    public static readonly CalloutPointerStyle Line = Connector(CalloutLineDash.Solid, CalloutLineEnd.Dot);
+    public static readonly CalloutPointerStyle Line = Connector(CalloutLineDash.Solid, CalloutLineEnd.Dot) with { HeadScale = 0.8 };
     public static readonly CalloutPointerStyle Dashed = Connector(CalloutLineDash.Dashed, CalloutLineEnd.Arrow);
     public static readonly CalloutPointerStyle Dotted = Connector(CalloutLineDash.Dotted, CalloutLineEnd.Dot);
 

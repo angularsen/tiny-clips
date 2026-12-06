@@ -179,7 +179,7 @@ public static class CalloutConnectorGeometry
             }
             case CalloutLineDash.Dotted:
             {
-                var spacing = Math.Max(2 * width, 5);
+                var spacing = Math.Max(2.5 * width, 6);
                 var clear = spacing - width;
                 // Keep the same clear space next to an end dot or head as between the dots, and
                 // start a separate line's first dot on the outline instead of across it.
