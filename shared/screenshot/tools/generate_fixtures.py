@@ -968,6 +968,321 @@ def generate_shapes():
     }
 
 
+# Callouts with several tips. A rectangle's wedge bases are centred on the rounded outline
+# point nearest each tip, walked clockwise from the top-left end of the top edge, and pushed
+# apart along the outline so neighbouring bases keep a gap of one base width.
+OUTLINE_SAMPLES = 32
+MAXIMUM_THOUGHT_DOTS = 12
+
+
+class RoundedOutline:
+    def __init__(self, body, radius):
+        left, top = body["x"], body["y"]
+        right, bottom = left + body["width"], top + body["height"]
+        r = radius
+        corners = [
+            ((left + r, top), None, (right - r, top)),
+            ((right - r, top), (right, top), (right, top + r)),
+            ((right, top + r), None, (right, bottom - r)),
+            ((right, bottom - r), (right, bottom), (right - r, bottom)),
+            ((right - r, bottom), None, (left + r, bottom)),
+            ((left + r, bottom), (left, bottom), (left, bottom - r)),
+            ((left, bottom - r), None, (left, top + r)),
+            ((left, top + r), (left, top), (left + r, top)),
+        ]
+        self.pieces = []
+        offset = 0.0
+        for a, c, b in corners:
+            a, b = point(*a), point(*b)
+            c = point(*c) if c is not None else None
+            table = None
+            if c is not None:
+                table = [0.0] * (OUTLINE_SAMPLES + 1)
+                for j in range(1, OUTLINE_SAMPLES + 1):
+                    p0 = quad(a, c, b, (j - 1) / OUTLINE_SAMPLES)
+                    q0 = quad(a, c, b, j / OUTLINE_SAMPLES)
+                    table[j] = table[j - 1] + length(sub(q0, p0))
+                piece_length = table[OUTLINE_SAMPLES]
+            else:
+                piece_length = length(sub(b, a))
+            self.pieces.append({"start": a, "control": c, "end": b, "offset": offset, "length": piece_length, "table": table})
+            offset += piece_length
+        self.length = offset
+
+    def wrap(self, s):
+        if self.length <= 0:
+            return 0.0
+        return math.fmod(math.fmod(s, self.length) + self.length, self.length)
+
+    def within(self, s, start, end):
+        d = self.wrap(s - start)
+        return 1e-9 < d < end - start - 1e-9
+
+    def parameter(self, piece, distance):
+        if piece["length"] <= 1e-9:
+            return 0.0
+        table = piece["table"]
+        if table is None:
+            return clamp(distance / piece["length"], 0, 1)
+        lo, hi = 0, len(table)
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if table[mid] < distance:
+                lo = mid + 1
+            else:
+                hi = mid
+        if lo < len(table) and table[lo] == distance:
+            return lo / OUTLINE_SAMPLES
+        j = lo
+        if j <= 0:
+            return 0.0
+        if j > OUTLINE_SAMPLES:
+            return 1.0
+        span = table[j] - table[j - 1]
+        return ((j - 1) + ((distance - table[j - 1]) / span if span > 0 else 0)) / OUTLINE_SAMPLES
+
+    def length_at(self, piece, t):
+        table = piece["table"]
+        if table is None:
+            return piece["length"] * t
+        x = t * OUTLINE_SAMPLES
+        j = min(OUTLINE_SAMPLES - 1, int(x))
+        return table[j] + (table[j + 1] - table[j]) * (x - j)
+
+    def point_on(self, index, t):
+        piece = self.pieces[index]
+        if piece["control"] is not None:
+            return quad(piece["start"], piece["control"], piece["end"], t)
+        return lerp(piece["start"], piece["end"], t)
+
+    def at(self, s):
+        local = self.wrap(s)
+        i = 0
+        while i < len(self.pieces) - 1 and local >= self.pieces[i]["offset"] + self.pieces[i]["length"]:
+            i += 1
+        return self.point_on(i, self.parameter(self.pieces[i], local - self.pieces[i]["offset"]))
+
+    def nearest(self, tip):
+        top, right = self.pieces[0], self.pieces[2]
+        inner_left, inner_right = top["start"]["x"], top["end"]["x"]
+        inner_top, inner_bottom = right["start"]["y"], right["end"]["y"]
+        x, y = tip["x"], tip["y"]
+        in_x = inner_left <= x <= inner_right
+        in_y = inner_top <= y <= inner_bottom
+        if in_x and y < inner_top:
+            return top["offset"] + (x - inner_left)
+        if in_y and x > inner_right:
+            return right["offset"] + (y - inner_top)
+        if in_x:
+            return self.pieces[4]["offset"] + (inner_right - x)
+        if in_y:
+            return self.pieces[6]["offset"] + (inner_bottom - y)
+        cx = inner_right if x > inner_right else inner_left
+        cy = inner_bottom if y > inner_bottom else inner_top
+        if x > inner_right and not y > inner_bottom:
+            index, angle = 1, math.atan2(x - cx, cy - y)
+        elif x > inner_right:
+            index, angle = 3, math.atan2(y - cy, x - cx)
+        elif y > inner_bottom:
+            index, angle = 5, math.atan2(cx - x, y - cy)
+        else:
+            index, angle = 7, math.atan2(cy - y, cx - x)
+        piece = self.pieces[index]
+        return piece["offset"] + self.length_at(piece, clamp(angle / (math.pi / 2), 0, 1))
+
+
+def spread_apart(positions, spacing, total):
+    n = len(positions)
+    if n < 2 or total <= 0:
+        return list(positions)
+    spacing = min(spacing, total / n * 0.999)
+    p = list(positions)
+    for _ in range(2000):
+        push = [0.0] * n
+        moved = False
+        for i in range(n):
+            j = (i + 1) % n
+            overlap = spacing - (p[j] + (total if j == 0 else 0) - p[i])
+            if overlap <= 1e-6:
+                continue
+            push[i] -= overlap / 2
+            push[j] += overlap / 2
+            moved = True
+        if not moved:
+            break
+        for i in range(n):
+            p[i] += push[i] * 0.5
+    return p
+
+
+def callout_wedges(body, tips, corner_radius, pointer_width):
+    """The rectangle's wedges in contour order: base start, tip, base end."""
+    radius = clamp(corner_radius, 0, min(body["width"], body["height"]) / 2)
+    outline = RoundedOutline(body, radius)
+    cx, cy = body["x"] + body["width"] / 2, body["y"] + body["height"] / 2
+    anchors = [
+        (outline.nearest(tip), math.atan2(tip["y"] - cy, tip["x"] - cx), order, tip)
+        for order, tip in enumerate(tips)
+        if callout_attachment(body, tip, radius, pointer_width) is not None
+    ]
+    anchors.sort(key=lambda a: (a[0], a[1], a[2]))
+    half = min(min(pointer_width / 2, outline.length / 8), outline.length / (4 * max(1, len(anchors))))
+    spread = spread_apart([a[0] for a in anchors], 3 * half, outline.length)
+    wedges = [(spread[i] - half, anchor[3]) for i, anchor in enumerate(anchors)]
+    start = 0.0
+    for candidate in [0.0] + [w[0] + 2 * half for w in wedges]:
+        if all(not outline.within(candidate, w[0], w[0] + 2 * half) for w in wedges):
+            start = outline.wrap(candidate)
+            break
+    ordered = sorted(((outline.wrap(w[0] - start), order, w[1]) for order, w in enumerate(wedges)), key=lambda w: (w[0], w[1]))
+    return [{"first": outline.at(start + f), "tip": tip, "second": outline.at(start + f + 2 * half)} for f, _, tip in ordered]
+
+
+def ellipse_distance(body, p):
+    cx, cy = body["x"] + body["width"] / 2, body["y"] + body["height"] / 2
+    return math.hypot((p["x"] - cx) / (body["width"] / 2), (p["y"] - cy) / (body["height"] / 2))
+
+
+def oval_tip_order(body, tips, pointer_width):
+    """Indexes of the tips that show a wedge on an oval, clockwise by angle from the right (a cycle)."""
+    cx, cy = body["x"] + body["width"] / 2, body["y"] + body["height"] / 2
+    rx, ry = body["width"] / 2, body["height"] / 2
+    turn = 2 * math.pi
+    shown = []
+    for i, tip in enumerate(tips):
+        if pointer_width > 0 and ellipse_distance(body, tip) > 1:
+            angle = math.atan2((tip["y"] - cy) / ry, (tip["x"] - cx) / rx)
+            shown.append((math.fmod(math.fmod(angle, turn) + turn, turn), i))
+    return [i for _, i in sorted(shown)]
+
+
+def thought_dots(body, tip, width):
+    distance = ellipse_distance(body, tip)
+    if width <= 0 or distance <= 1:
+        return []
+    cx, cy = body["x"] + body["width"] / 2, body["y"] + body["height"] / 2
+    boundary = point(cx + (tip["x"] - cx) / distance, cy + (tip["y"] - cy) / distance)
+    gap = length(sub(tip, boundary))
+    radius = min(width / 2, gap * 0.14)
+    if radius <= 0:
+        return []
+
+    def dot_radius(i, n):
+        return radius * math.pow(0.4, i / (n - 1))
+
+    def pairs(n):
+        return sum(dot_radius(i, n) + dot_radius(i + 1, n) for i in range(n - 1))
+
+    start = min(0.22 * gap, 1.6 * radius)
+    count = 3
+    while count < MAXIMUM_THOUGHT_DOTS:
+        end = gap - dot_radius(count - 1, count)
+        if (end - start) / pairs(count) <= 2.05:
+            break
+        count += 1
+    last = gap - dot_radius(count - 1, count)
+    total = pairs(count)
+    at = start
+    dots = []
+    for i in range(count):
+        dots.append({"center": lerp(boundary, tip, at / gap), "radius": dot_radius(i, count)})
+        if i < count - 1:
+            at += (last - start) * (dot_radius(i, count) + dot_radius(i + 1, count)) / total
+    return dots
+
+
+def connector_boundary(body, corner_radius, shape, toward):
+    """Where the ray from the body's centre toward a tip leaves the outline."""
+    c = point(body["x"] + body["width"] / 2, body["y"] + body["height"] / 2)
+    d = sub(toward, c)
+    if length(d) < 1e-9 or body["width"] <= 0 or body["height"] <= 0:
+        return c
+    hw, hh = body["width"] / 2, body["height"] / 2
+    if shape != "rectangle":
+        return add(c, mul(d, 1 / math.hypot(d["x"] / hw, d["y"] / hh)))
+    t = min(hw / abs(d["x"]) if abs(d["x"]) > 1e-12 else math.inf, hh / abs(d["y"]) if abs(d["y"]) > 1e-12 else math.inf)
+    q = mul(d, t)
+    r = clamp(corner_radius, 0, min(hw, hh))
+    if r > 0 and abs(q["x"]) > hw - r and abs(q["y"]) > hh - r:
+        k = point(math.copysign(hw - r, q["x"]), math.copysign(hh - r, q["y"]))
+        a = d["x"] * d["x"] + d["y"] * d["y"]
+        b = -2 * (d["x"] * k["x"] + d["y"] * k["y"])
+        cc = k["x"] * k["x"] + k["y"] * k["y"] - r * r
+        disc = b * b - 4 * a * cc
+        if disc >= 0:
+            t = (-b + math.sqrt(disc)) / (2 * a)
+    return add(c, mul(d, t))
+
+
+def generate_callout_tips():
+    def rect_of(bounds):
+        return dict(zip(("x", "y", "width", "height"), bounds))
+
+    rectangles = []
+    for name, bounds, tips, radius, width in [
+        ("one tip below", (100, 100, 120, 80), [(150, 240)], 10, 30),
+        ("two tips on one edge keep their order", (100, 100, 160, 80), [(220, 260), (120, 260)], 10, 24),
+        ("tips on every edge walk clockwise", (100, 100, 120, 80), [(40, 140), (160, 260), (280, 140), (160, 30)], 8, 24),
+        ("crowded tips are spread apart", (100, 100, 120, 80), [(150, 240), (156, 240), (162, 240)], 10, 30),
+        ("small bubble narrows its wedges", (100, 100, 40, 30), [(60, 160), (90, 160), (120, 160), (150, 160), (180, 160)], 4, 30),
+        ("tip off a corner slides round it", (100, 100, 120, 80), [(260, 220), (60, 60)], 20, 24),
+        ("tips inside the body are skipped", (100, 100, 120, 80), [(150, 140), (150, 240)], 10, 30),
+        ("wedge across the start point", (100, 100, 120, 80), [(108, 40), (300, 140)], 10, 40),
+    ]:
+        body = rect_of(bounds)
+        targets = [point(*tip) for tip in tips]
+        rectangles.append({
+            "description": name, "body": body, "tips": targets, "cornerRadius": radius, "pointerWidth": width,
+            "expected": callout_wedges(body, targets, radius, width),
+        })
+
+    ovals = []
+    for name, bounds, tips, width in [
+        ("angles sort clockwise from the right", (100, 100, 160, 80), [(100, 300), (400, 140), (180, 20), (20, 140)], 24),
+        ("tips inside are skipped", (100, 100, 160, 80), [(180, 140), (180, 260)], 24),
+    ]:
+        body = rect_of(bounds)
+        targets = [point(*tip) for tip in tips]
+        ovals.append({"description": name, "body": body, "tips": targets, "pointerWidth": width,
+                      "expected": oval_tip_order(body, targets, width)})
+
+    dots = []
+    for name, bounds, tip, width in [
+        ("short trail has three dots", (90, 30, 160, 80), (290, 70), 24),
+        ("long trail adds dots", (90, 30, 160, 80), (600, 300), 24),
+        ("dots are capped", (10, 10, 40, 30), (2000, 1500), 4),
+        ("narrow pointer", (90, 30, 160, 80), (330, 70), 6),
+        ("tip inside has none", (90, 30, 160, 80), (170, 70), 24),
+    ]:
+        body = rect_of(bounds)
+        target = point(*tip)
+        dots.append({"description": name, "body": body, "tip": target, "pointerWidth": width,
+                     "expected": thought_dots(body, target, width)})
+
+    boundaries = []
+    for name, shape, bounds, radius, toward in [
+        ("rectangle edge", "rectangle", (100, 100, 120, 80), 10, (160, 300)),
+        ("rectangle rounded corner", "rectangle", (100, 100, 120, 80), 20, (300, 260)),
+        ("rectangle sharp corner", "rectangle", (100, 100, 120, 80), 0, (300, 260)),
+        ("oval", "oval", (100, 100, 160, 80), 0, (400, 60)),
+        ("toward the centre", "rectangle", (100, 100, 120, 80), 10, (160, 140)),
+    ]:
+        body = rect_of(bounds)
+        target = point(*toward)
+        boundaries.append({"description": name, "shape": shape, "body": body, "cornerRadius": radius, "toward": target,
+                           "expected": connector_boundary(body, radius, shape, target)})
+
+    return {
+        "description": "Callouts with several pointers, in source-image pixels (y-down). rectangles: each wedge in contour order "
+                       "(base start, tip, base end). ovals: indexes of the tips with a wedge, clockwise from the right; the contour may start at any of them. "
+                       "thoughtDots: dot centres and radii from the cloud to the tip. boundaries: where a connector leaves the body.",
+        "rectangles": rectangles,
+        "ovals": ovals,
+        "thoughtDots": dots,
+        "boundaries": boundaries,
+    }
+
+
 def generated_files():
     files = {Path("magnify") / "lens.json": generate_magnify()}
     files[Path("shapes") / "shapes.json"] = generate_shapes()
@@ -981,6 +1296,7 @@ def generated_files():
         files[Path("alignment") / filename] = fixture
     files[Path("callout") / "attachment.json"] = generate_callouts()
     files[Path("callout") / "cloud.json"] = generate_clouds()
+    files[Path("callout") / "tips.json"] = generate_callout_tips()
     files[Path("pointer") / "pointer.json"] = {
         "description": "Pointer silhouettes and hotspots in unit-square, top-left image coordinates.",
         "cases": [
