@@ -79,11 +79,11 @@ struct TextBoxStyle {
             return (.plain, currentTextColor)
         case .solid:
             let fill = opaque(key)
-            return (box(fill, .white, 0), contrastText(on: fill, fontPixels: fontSize * imageWidth / 800))
+            return (box(fill, ink, 1), contrastText(on: fill, fontPixels: fontSize * imageWidth / 800))
         case .outline:
             return (box(.white, opaque(key), 3), ink)
         case .dark:
-            return (box(ink, .white, 0), .white)
+            return (box(ink, .white, 1), .white)
         case .light:
             return (box(.white, Color(nsColor: NSColor(srgbRed: 138 / 255, green: 143 / 255, blue: 152 / 255, alpha: 1)), 1), ink)
         case .custom:
@@ -977,100 +977,6 @@ enum CalloutGeometry {
         }
         return CalloutAttachment(edge: .left, first: CGPoint(x: left, y: y + half), second: CGPoint(x: left, y: y - half))
     }
-
-    /// Filled contours in top-left image coordinates. A speech tail replaces part of the body edge.
-    static func path(body: CGRect, tip: CGPoint, cornerRadius: CGFloat, pointerWidth: CGFloat,
-                     shape: CalloutShape = .rectangle) -> CGPath {
-        let path = CGMutablePath()
-        guard body.width > 0, body.height > 0 else { return path }
-        if shape != .rectangle {
-            return curvedPath(body: body, tip: tip, pointerWidth: pointerWidth, shape: shape)
-        }
-        let r = max(0, min(cornerRadius, min(body.width, body.height) / 2))
-        let attachment = attachment(body: body, tip: tip, cornerRadius: r, pointerWidth: pointerWidth)
-        func edge(_ edge: CalloutEdge, end: CGPoint) {
-            if let attachment, attachment.edge == edge {
-                path.addLine(to: attachment.first)
-                path.addLine(to: tip)
-                path.addLine(to: attachment.second)
-            }
-            path.addLine(to: end)
-        }
-        path.move(to: CGPoint(x: body.minX + r, y: body.minY))
-        edge(.top, end: CGPoint(x: body.maxX - r, y: body.minY))
-        path.addQuadCurve(to: CGPoint(x: body.maxX, y: body.minY + r), control: CGPoint(x: body.maxX, y: body.minY))
-        edge(.right, end: CGPoint(x: body.maxX, y: body.maxY - r))
-        path.addQuadCurve(to: CGPoint(x: body.maxX - r, y: body.maxY), control: CGPoint(x: body.maxX, y: body.maxY))
-        edge(.bottom, end: CGPoint(x: body.minX + r, y: body.maxY))
-        path.addQuadCurve(to: CGPoint(x: body.minX, y: body.maxY - r), control: CGPoint(x: body.minX, y: body.maxY))
-        edge(.left, end: CGPoint(x: body.minX, y: body.minY + r))
-        path.addQuadCurve(to: CGPoint(x: body.minX + r, y: body.minY), control: CGPoint(x: body.minX, y: body.minY))
-        path.closeSubpath()
-        return path
-    }
-
-    private static func curvedPath(body: CGRect, tip: CGPoint, pointerWidth: CGFloat, shape: CalloutShape) -> CGPath {
-        let path = CGMutablePath()
-        let rx = body.width / 2, ry = body.height / 2
-        let dx = tip.x - body.midX, dy = tip.y - body.midY
-        let distance = hypot(dx / rx, dy / ry)
-        let angle = atan2(dy / ry, dx / rx)
-        func point(_ angle: CGFloat, radius: CGFloat = 1) -> CGPoint {
-            CGPoint(x: body.midX + rx * radius * cos(angle), y: body.midY + ry * radius * sin(angle))
-        }
-        let hasTail = distance > 1 && pointerWidth > 0
-        if shape == .oval {
-            guard hasTail else { path.addEllipse(in: body); return path }
-            let tangent = hypot(rx * sin(angle), ry * cos(angle))
-            let half = min(.pi / 3, acos(1 / distance), asin(min(1, pointerWidth / (2 * tangent))))
-            let start = angle + half
-            let end = angle + 2 * .pi - half
-            // Replace the short arc under the pointer rather than drawing a triangle over the fill.
-            let transform = CGAffineTransform(translationX: body.midX, y: body.midY).scaledBy(x: rx, y: ry)
-            path.addArc(center: .zero, radius: 1, startAngle: start, endAngle: end, clockwise: false, transform: transform)
-            path.addLine(to: tip)
-            path.closeSubpath()
-            return path
-        }
-
-        let arcs = cloudArcs(body: body)
-        guard let first = arcs.first else { return path }
-        path.move(to: CGPoint(x: first.center.x + first.radius * cos(first.start),
-                              y: first.center.y + first.radius * sin(first.start)))
-        for arc in arcs {
-            // Angles grow clockwise on screen because image coordinates run downward.
-            path.addArc(center: arc.center, radius: arc.radius, startAngle: arc.start,
-                        endAngle: arc.start + arc.sweep, clockwise: false)
-        }
-        path.closeSubpath()
-        if hasTail {
-            let edge = point(angle)
-            let length = hypot(tip.x - edge.x, tip.y - edge.y)
-            guard length > 0 else { return path }
-            let ux = (tip.x - edge.x) / length, uy = (tip.y - edge.y) / length
-            let radius = min(pointerWidth / 2, length * 0.14)
-            func dot(at offset: CGFloat, radius: CGFloat) {
-                path.addEllipse(in: CGRect(x: edge.x + ux * offset - radius, y: edge.y + uy * offset - radius,
-                                           width: 2 * radius, height: 2 * radius))
-            }
-            dot(at: length * 0.22, radius: radius)
-            dot(at: length * 0.55, radius: radius * 0.66)
-            dot(at: length - radius * 0.40, radius: radius * 0.40)
-        }
-        return path
-    }
-
-    /// The stored tip is in image coordinates, not rotated body-local coordinates.
-    static func orientedPath(body: CGRect, tip: CGPoint, cornerRadius: CGFloat,
-                             pointerWidth: CGFloat, rotation: CGFloat, shape: CalloutShape = .rectangle) -> CGPath {
-        let center = CGPoint(x: body.midX, y: body.midY)
-        let localTip = RotatableAnnotationGeometry.rotate(tip, around: center, by: -rotation)
-        let local = path(body: body, tip: localTip, cornerRadius: cornerRadius, pointerWidth: pointerWidth, shape: shape)
-        var transform = CGAffineTransform(translationX: center.x, y: center.y)
-            .rotated(by: rotation)
-            .translatedBy(x: -center.x, y: -center.y)
-        return local.copy(using: &transform) ?? local
-    }
 }
 
 struct ScreenshotAnnotation: Identifiable {
@@ -1096,6 +1002,8 @@ struct ScreenshotAnnotation: Identifiable {
     var wrapsText = false
     /// Callout metrics use the editor's 800-pixel reference width; the tip is normalized.
     var calloutPointerWidth: CGFloat = 24
+    /// How every arrow of a callout is drawn: the classic wedge or a connector line.
+    var calloutPointer: CalloutPointerStyle = .wedge
     var calloutMinimumHeight: CGFloat = 0
     /// The body follows its text's width until the user sets a width; then the text wraps inside it.
     var calloutAutoWidth = false

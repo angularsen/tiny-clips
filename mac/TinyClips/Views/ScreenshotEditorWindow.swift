@@ -1819,52 +1819,9 @@ struct ScreenshotEditorView: View {
                     .labelsHidden()
                     .accessibilityHint("Changes the shape around the text without replacing it.")
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Style")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        if viewModel.textBoxStyleForInspector().preset == .custom {
-                            Text("Custom")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-
-                    HStack(spacing: 4) {
-                        ForEach(inspectorTool == .callout ? [TextBoxPreset.solid, .outline, .dark, .light] : [.plain, .solid, .outline, .dark, .light]) { preset in
-                            let resolved = viewModel.resolvedTextPreset(preset)
-                            let selected = viewModel.textBoxStyleForInspector().preset == preset
-                            Button {
-                                viewModel.applyTextBoxPreset(preset)
-                            } label: {
-                                Text("Aa")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(resolved.textColor)
-                                    .frame(width: 30, height: 22)
-                                    .background {
-                                        RoundedRectangle(cornerRadius: 5).fill(resolved.style.backgroundColor)
-                                    }
-                                    .overlay {
-                                        // A thin neutral edge keeps white and clear chips visible in both appearances.
-                                        RoundedRectangle(cornerRadius: 5).strokeBorder(
-                                            resolved.style.borderWidth > 0 ? resolved.style.borderColor : Color.primary.opacity(0.18),
-                                            lineWidth: resolved.style.borderWidth > 1 ? 2 : 1
-                                        )
-                                    }
-                                    .padding(3)
-                                    .overlay {
-                                        RoundedRectangle(cornerRadius: 8)
-                                            .strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2)
-                                    }
-                            }
-                            .buttonStyle(.plain)
-                            .help("\(preset.label) style")
-                            .accessibilityLabel("\(preset.label) style")
-                            .accessibilityValue(selected ? "Selected" : "Not selected")
-                        }
-                    }
+                CalloutStylePicker(viewModel: viewModel)
+                if viewModel.showsCalloutPointerStyle {
+                    CalloutPointerControls(viewModel: viewModel)
                 }
 
                 Picker("Font", selection: textFontFamilyBinding) {
@@ -1944,6 +1901,7 @@ struct ScreenshotEditorView: View {
                     .padding(.top, 6)
                 }
                 if viewModel.selectedCallout != nil {
+                    CalloutArrowControls(viewModel: viewModel)
                     calloutPositionControls
                 }
             }

@@ -136,6 +136,9 @@
 		B10000000000000000000034 /* ScreenshotEditorScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000034 /* ScreenshotEditorScene.swift */; };
 		B10000000000000000000035 /* ScreenshotEditorModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000035 /* ScreenshotEditorModels.swift */; };
 		A61550000000000000000002 /* ScreenshotMagnifyLens.swift in Sources */ = {isa = PBXBuildFile; fileRef = A61550000000000000000001 /* ScreenshotMagnifyLens.swift */; };
+		C0A11E000000000000000202 /* ScreenshotCalloutStyles.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A11E000000000000000201 /* ScreenshotCalloutStyles.swift */; };
+		C0A11E000000000000000302 /* ScreenshotCalloutStylePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A11E000000000000000301 /* ScreenshotCalloutStylePicker.swift */; };
+		C0A11E000000000000000102 /* ScreenshotCalloutGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A11E000000000000000101 /* ScreenshotCalloutGeometry.swift */; };
 		7EDAC7000000000000000002 /* ScreenshotRedactionRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EDAC7000000000000000001 /* ScreenshotRedactionRenderer.swift */; };
 		B10000000000000000000036 /* ScreenshotEditorControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000036 /* ScreenshotEditorControls.swift */; };
 		B10000000000000000000037 /* ScreenshotEditorCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000037 /* ScreenshotEditorCanvas.swift */; };
@@ -198,6 +201,9 @@
 		B20000000000000000000034 /* ScreenshotEditorScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000034 /* ScreenshotEditorScene.swift */; };
 		B20000000000000000000035 /* ScreenshotEditorModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000035 /* ScreenshotEditorModels.swift */; };
 		A61550000000000000000003 /* ScreenshotMagnifyLens.swift in Sources */ = {isa = PBXBuildFile; fileRef = A61550000000000000000001 /* ScreenshotMagnifyLens.swift */; };
+		C0A11E000000000000000203 /* ScreenshotCalloutStyles.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A11E000000000000000201 /* ScreenshotCalloutStyles.swift */; };
+		C0A11E000000000000000303 /* ScreenshotCalloutStylePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A11E000000000000000301 /* ScreenshotCalloutStylePicker.swift */; };
+		C0A11E000000000000000103 /* ScreenshotCalloutGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A11E000000000000000101 /* ScreenshotCalloutGeometry.swift */; };
 		7EDAC7000000000000000003 /* ScreenshotRedactionRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EDAC7000000000000000001 /* ScreenshotRedactionRenderer.swift */; };
 		B20000000000000000000036 /* ScreenshotEditorControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000036 /* ScreenshotEditorControls.swift */; };
 		B20000000000000000000037 /* ScreenshotEditorCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000037 /* ScreenshotEditorCanvas.swift */; };
@@ -478,6 +484,9 @@
 		A10000000000000000000034 /* ScreenshotEditorScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotEditorScene.swift; sourceTree = "<group>"; };
 		A10000000000000000000035 /* ScreenshotEditorModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotEditorModels.swift; sourceTree = "<group>"; };
 		A61550000000000000000001 /* ScreenshotMagnifyLens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotMagnifyLens.swift; sourceTree = "<group>"; };
+		C0A11E000000000000000201 /* ScreenshotCalloutStyles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotCalloutStyles.swift; sourceTree = "<group>"; };
+		C0A11E000000000000000301 /* ScreenshotCalloutStylePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotCalloutStylePicker.swift; sourceTree = "<group>"; };
+		C0A11E000000000000000101 /* ScreenshotCalloutGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotCalloutGeometry.swift; sourceTree = "<group>"; };
 		7EDAC7000000000000000001 /* ScreenshotRedactionRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotRedactionRenderer.swift; sourceTree = "<group>"; };
 		A10000000000000000000036 /* ScreenshotEditorControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotEditorControls.swift; sourceTree = "<group>"; };
 		A10000000000000000000037 /* ScreenshotEditorCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotEditorCanvas.swift; sourceTree = "<group>"; };
@@ -679,6 +688,9 @@
 				A10000000000000000000034 /* ScreenshotEditorScene.swift */,
 				A10000000000000000000035 /* ScreenshotEditorModels.swift */,
 				A61550000000000000000001 /* ScreenshotMagnifyLens.swift */,
+				C0A11E000000000000000201 /* ScreenshotCalloutStyles.swift */,
+				C0A11E000000000000000301 /* ScreenshotCalloutStylePicker.swift */,
+				C0A11E000000000000000101 /* ScreenshotCalloutGeometry.swift */,
 				7EDAC7000000000000000001 /* ScreenshotRedactionRenderer.swift */,
 				A10000000000000000000036 /* ScreenshotEditorControls.swift */,
 				A10000000000000000000037 /* ScreenshotEditorCanvas.swift */,
@@ -1092,6 +1104,9 @@
 				B10000000000000000000034 /* ScreenshotEditorScene.swift in Sources */,
 				B10000000000000000000035 /* ScreenshotEditorModels.swift in Sources */,
 				A61550000000000000000002 /* ScreenshotMagnifyLens.swift in Sources */,
+				C0A11E000000000000000202 /* ScreenshotCalloutStyles.swift in Sources */,
+				C0A11E000000000000000302 /* ScreenshotCalloutStylePicker.swift in Sources */,
+				C0A11E000000000000000102 /* ScreenshotCalloutGeometry.swift in Sources */,
 				7EDAC7000000000000000002 /* ScreenshotRedactionRenderer.swift in Sources */,
 				B10000000000000000000036 /* ScreenshotEditorControls.swift in Sources */,
 				B10000000000000000000037 /* ScreenshotEditorCanvas.swift in Sources */,
@@ -1246,6 +1261,9 @@
 				B20000000000000000000034 /* ScreenshotEditorScene.swift in Sources */,
 				B20000000000000000000035 /* ScreenshotEditorModels.swift in Sources */,
 				A61550000000000000000003 /* ScreenshotMagnifyLens.swift in Sources */,
+				C0A11E000000000000000203 /* ScreenshotCalloutStyles.swift in Sources */,
+				C0A11E000000000000000303 /* ScreenshotCalloutStylePicker.swift in Sources */,
+				C0A11E000000000000000103 /* ScreenshotCalloutGeometry.swift in Sources */,
 				7EDAC7000000000000000003 /* ScreenshotRedactionRenderer.swift in Sources */,
 				B20000000000000000000036 /* ScreenshotEditorControls.swift in Sources */,
 				B20000000000000000000037 /* ScreenshotEditorCanvas.swift in Sources */,

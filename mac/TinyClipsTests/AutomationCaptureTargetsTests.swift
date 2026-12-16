@@ -530,12 +530,16 @@ final class AutomationCaptureTargetsTests: XCTestCase {
             "points": [["x": 180, "y": 150]], "text": "Hello"
         ]
         let changes: [[String: Any]] = [
-            ["text": " \n"], ["points": []], ["points": [["x": 1, "y": 1], ["x": 2, "y": 2]]],
+            ["text": " \n"], ["points": []], ["points": Array(repeating: ["x": 1, "y": 1], count: 17)],
             ["points": [["x": 401, "y": 1]]], ["pointerWidth": 501], ["cornerRadius": -1],
             ["padding": 501], ["lineWidth": 201], ["fontSize": 1001],
             ["bounds": ["x": 10, "y": 190, "width": 160, "height": 10]],
             ["bounds": ["x": 0, "y": 10, "width": 160, "height": 30], "lineWidth": 2],
-            ["padding": 100], ["calloutShape": "none"], ["calloutShape": 1], ["calloutShape": NSNull()]
+            ["padding": 100], ["calloutShape": "none"], ["calloutShape": 1], ["calloutShape": NSNull()],
+            ["calloutPointer": "zigzag"], ["calloutPointer": 1], ["calloutPointer": ["color": "red"]],
+            ["calloutPointer": ["width": 41]], ["calloutPointer": ["tipEnd": "square"]],
+            ["calloutShape": "thought", "calloutPointer": "arrow"], ["look": "plain"],
+            ["calloutShape": "thought", "look": "dashed"], ["palette": "rainbow"]
         ]
         for change in changes {
             let value = valid.merging(change) { _, new in new }
@@ -549,6 +553,93 @@ final class AutomationCaptureTargetsTests: XCTestCase {
             "type": "text", "text": "Hi", "bounds": ["x": 10, "y": 10, "width": 100, "height": 50],
             "calloutShape": "oval"
         ]], imagePixelSize: imageSize))
+    }
+
+    func testCalloutStyleFieldsRejectOtherTypes() {
+        let bounds: [String: Any] = ["x": 0, "y": 0, "width": 50, "height": 10]
+        for value: [String: Any] in [
+            ["type": "text", "bounds": bounds, "text": "a", "calloutPointer": "arrow"],
+            ["type": "text", "bounds": bounds, "text": "a", "look": "crisp"],
+            ["type": "rectangle", "bounds": bounds, "palette": "basic.black"],
+        ] {
+            XCTAssertThrowsError(try AutomationAnnotations.parse([value], imagePixelSize: imageSize), "\(value)")
+        }
+    }
+
+    func testCalloutMapsTipsAndPointerStyles() throws {
+        let base: [String: Any] = [
+            "type": "callout", "bounds": ["x": 10, "y": 10, "width": 100, "height": 20],
+            "points": [["x": 30, "y": 80]], "text": "A"
+        ]
+        let parsed = try AutomationAnnotations.parse([
+            base.merging(["points": [["x": 30, "y": 80], ["x": 90, "y": 80]]]) { _, new in new },
+            base.merging(["calloutPointer": "dashed"]) { _, new in new },
+            base.merging(["calloutShape": "oval", "calloutPointer": [
+                "preset": "arrow", "line": "dotted", "bubbleEnd": "dot", "width": 6, "taper": 0.5,
+                "bend": -0.3, "endSize": 2, "partOfBubble": false,
+            ] as [String: Any]]) { _, new in new },
+            base.merging(["calloutPointer": ["tipEnd": "arrow"]]) { _, new in new },
+        ] as [Any], imagePixelSize: imageSize)
+        XCTAssertEqual(parsed[0].points, [CGPoint(x: 30 / imageSize.width, y: 80 / imageSize.height),
+                                          CGPoint(x: 90 / imageSize.width, y: 80 / imageSize.height)])
+        XCTAssertEqual(parsed[0].calloutPointer, .wedge)
+        XCTAssertEqual(parsed[1].calloutPointer, .dashed)
+        var detailed = CalloutPointerStyle.arrow
+        detailed.dash = .dotted
+        detailed.start = .dot
+        detailed.width = 6
+        detailed.taper = 0.5
+        detailed.bend = -0.3
+        detailed.headScale = 2
+        detailed.merged = false
+        XCTAssertEqual(parsed[2].calloutPointer, detailed)
+        // Details without a preset start from a plain line at full end size.
+        var line = CalloutPointerStyle.line
+        line.end = .arrow
+        line.headScale = 1
+        XCTAssertEqual(parsed[3].calloutPointer, line)
+        // Agent callouts keep the wire default: no outline unless lineWidth asks for one.
+        XCTAssertEqual(parsed[0].textBoxStyle.borderWidth, 0)
+    }
+
+    func testCalloutMapsLooksAndPalettes() throws {
+        let base: [String: Any] = [
+            "type": "callout", "bounds": ["x": 10, "y": 10, "width": 100, "height": 20],
+            "points": [["x": 30, "y": 80]], "text": "A"
+        ]
+        let text: [String: Any] = ["type": "text", "bounds": ["x": 10, "y": 10, "width": 100, "height": 20], "text": "D"]
+        let parsed = try AutomationAnnotations.parse([
+            base.merging(["look": "crisp", "palette": "status.info"]) { _, new in new },
+            base.merging(["palette": "soft.green"]) { _, new in new },
+            base.merging(["look": "dashed", "calloutPointer": "dotted", "fillColor": "#FF010203"]) { _, new in new },
+            text.merging(["look": "box", "palette": "basic.black"]) { _, new in new },
+            text.merging(["palette": "soft.blue"]) { _, new in new },
+        ] as [Any], imagePixelSize: imageSize)
+        let key = AutomationAnnotations.calloutKeyColor
+        let pixels = imageSize.width / 800
+        let info = try XCTUnwrap(CalloutStyles.palette("status.info", key: key))
+        XCTAssertEqual(CalloutRGB(parsed[0].textBoxStyle.backgroundColor), info.fill)
+        XCTAssertEqual(CalloutRGB(parsed[0].textBoxStyle.borderColor), info.outline)
+        XCTAssertEqual(parsed[0].textBoxStyle.borderWidth * pixels, 1, accuracy: 0.001)
+        XCTAssertEqual(CalloutRGB(parsed[0].color), info.text)
+        XCTAssertEqual(parsed[0].calloutPointer, .arrow)
+        XCTAssertEqual(parsed[0].textBoxStyle.padding * pixels, 8, accuracy: 0.001)
+        XCTAssertEqual(parsed[0].textBoxStyle.cornerRadius * pixels, 6, accuracy: 0.001)
+        // A palette alone recolors the wire default: no outline, a wedge.
+        let green = try XCTUnwrap(CalloutStyles.palette("soft.green", key: key))
+        XCTAssertEqual(CalloutRGB(parsed[1].textBoxStyle.backgroundColor), green.fill)
+        XCTAssertEqual(parsed[1].textBoxStyle.borderWidth, 0)
+        XCTAssertEqual(CalloutRGB(parsed[1].color), green.text)
+        XCTAssertEqual(parsed[1].calloutPointer, .wedge)
+        // Explicit pointer and colors win over the look.
+        XCTAssertEqual(parsed[2].calloutPointer, .dotted)
+        XCTAssertEqual(CalloutRGB(parsed[2].textBoxStyle.backgroundColor), CalloutRGB(0x010203))
+        XCTAssertEqual(CalloutRGB(parsed[3].textBoxStyle.backgroundColor), .ink)
+        XCTAssertEqual(parsed[3].textBoxStyle.borderWidth * pixels, 1, accuracy: 0.001)
+        XCTAssertEqual(CalloutRGB(parsed[3].color), .white)
+        XCTAssertEqual(CalloutRGB(parsed[4].textBoxStyle.backgroundColor)?.alpha ?? 0, 0)
+        XCTAssertEqual(CalloutRGB(parsed[4].color),
+                       CalloutStyles.plainTextColor(try XCTUnwrap(CalloutStyles.palette("soft.blue", key: key))))
     }
 
     func testCalloutPreservesAgentMetricsAboveInspectorLimits() throws {

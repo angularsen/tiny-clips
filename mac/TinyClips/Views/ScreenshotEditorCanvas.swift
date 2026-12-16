@@ -183,6 +183,85 @@ private struct LensKeyboardTarget: View {
     }
 }
 
+/// Keyboard and VoiceOver access to the selected callout: arrow keys move it, Option-arrow keys
+/// move the selected arrow's tip, ] and [ pick the next or previous arrow, + adds one and Delete
+/// (through the editor's key monitor) removes the selected one.
+private struct CalloutKeyboardTarget: View {
+    @ObservedObject var viewModel: ScreenshotEditorViewModel
+    let annotation: ScreenshotAnnotation
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        Color.clear
+            .focusable(!viewModel.isEditingText)
+            .focused($isFocused)
+            .focusEffectDisabled()
+            .onChange(of: annotation.id, initial: true) { _, _ in
+                if !viewModel.isEditingText { isFocused = true }
+            }
+            .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow], phases: [.down, .repeat]) { press in
+                guard press.modifiers.isDisjoint(with: [.command, .control]) else { return .ignored }
+                let step: CGFloat = press.modifiers.contains(.shift) ? 10 : 1
+                var dx: CGFloat = 0, dy: CGFloat = 0
+                switch press.key {
+                case .leftArrow: dx = -step
+                case .rightArrow: dx = step
+                case .upArrow: dy = -step
+                case .downArrow: dy = step
+                default: return .ignored
+                }
+                if press.modifiers.contains(.option) {
+                    guard !annotation.points.isEmpty else { return .ignored }
+                    viewModel.adjustCallout(tipX: dx, tipY: dy)
+                } else {
+                    viewModel.adjustCallout(bodyX: dx, bodyY: dy)
+                }
+                return .handled
+            }
+            .onKeyPress(characters: CharacterSet(charactersIn: "[]+="), phases: [.down]) { press in
+                guard press.modifiers.isDisjoint(with: [.command, .control, .option]) else { return .ignored }
+                switch press.characters {
+                case "]": return viewModel.selectCalloutArrow() ? .handled : .ignored
+                case "[": return viewModel.selectCalloutArrow(backwards: true) ? .handled : .ignored
+                default: return viewModel.addDefaultCalloutArrow() ? .handled : .ignored
+                }
+            }
+            .accessibilityElement()
+            .accessibilityLabel("Selected callout")
+            .accessibilityValue(accessibilityValue)
+            .accessibilityHint("Arrow keys move the callout, or ten pixels with Shift. Option and the arrow keys move the selected arrow's tip. Right and left bracket select the next or previous arrow, plus adds an arrow and Delete removes the selected one.")
+            .accessibilityActions {
+                Button("Add arrow") { viewModel.addDefaultCalloutArrow() }
+                if annotation.points.count > 1 {
+                    Button("Select next arrow") { viewModel.selectCalloutArrow() }
+                    Button("Select previous arrow") { viewModel.selectCalloutArrow(backwards: true) }
+                }
+                if viewModel.selectedCalloutTip != nil {
+                    Button("Remove selected arrow") { viewModel.removeSelectedCalloutArrow() }
+                }
+                Button("Move left") { viewModel.adjustCallout(bodyX: -1) }
+                Button("Move right") { viewModel.adjustCallout(bodyX: 1) }
+                Button("Move up") { viewModel.adjustCallout(bodyY: -1) }
+                Button("Move down") { viewModel.adjustCallout(bodyY: 1) }
+                if !annotation.points.isEmpty {
+                    Button("Move tip left") { viewModel.adjustCallout(tipX: -1) }
+                    Button("Move tip right") { viewModel.adjustCallout(tipX: 1) }
+                    Button("Move tip up") { viewModel.adjustCallout(tipY: -1) }
+                    Button("Move tip down") { viewModel.adjustCallout(tipY: 1) }
+                }
+            }
+    }
+
+    private var accessibilityValue: String {
+        var parts = [annotation.text.isEmpty ? "Empty" : annotation.text]
+        if let active = viewModel.activeCalloutTip, annotation.points.count > 1 {
+            parts.append("Arrow \(active + 1) of \(annotation.points.count) selected")
+        }
+        parts.append(viewModel.calloutArrowsDescription(annotation))
+        return parts.joined(separator: ". ")
+    }
+}
+
 // MARK: - Canvas View
 
 struct ScreenshotEditorCanvasView: View {
@@ -359,6 +438,14 @@ struct ScreenshotEditorCanvasView: View {
                         .position(x: rect.midX, y: rect.midY)
                 }
 
+                if let callout = selected, callout.tool == .callout {
+                    let rect = viewModel.scaledRect(callout.rect, imageSize: imageSize, origin: origin)
+                    CalloutKeyboardTarget(viewModel: viewModel, annotation: callout)
+                        .frame(width: rect.width, height: rect.height)
+                        .position(x: rect.midX, y: rect.midY)
+                        .allowsHitTesting(false)
+                }
+
                 if let ann = selected {
                     // Show endpoint handles for arrows and lines
                     if ann.tool == .arrow || ann.tool == .line {
@@ -462,13 +549,8 @@ struct ScreenshotEditorCanvasView: View {
                                 .allowsHitTesting(false)
                         }
                     }
-                    if ann.tool == .callout, let tip = ann.points.first {
-                        Circle()
-                            .fill(Color.accentColor)
-                            .overlay(Circle().stroke(Color.white, lineWidth: 2))
-                            .frame(width: 14, height: 14)
-                            .position(viewModel.scaledPoint(tip, imageSize: imageSize, origin: origin))
-                            .allowsHitTesting(false)
+                    if ann.tool == .callout {
+                        calloutAdorners(ann, imageSize: imageSize, origin: origin)
                     }
                 }
 
@@ -722,6 +804,64 @@ struct ScreenshotEditorCanvasView: View {
         )
     }
 
+    /// Arrow tips, the + grip that adds an arrow, the middle grip that moves only the bubble, and
+    /// the bin that replaces it while a tip is dragged. Pointer input goes to the view model.
+    @ViewBuilder
+    private func calloutAdorners(_ ann: ScreenshotAnnotation, imageSize: CGSize, origin: CGPoint) -> some View {
+        let center = viewModel.scaledPoint(CGPoint(x: ann.rect.midX, y: ann.rect.midY), imageSize: imageSize, origin: origin)
+        ForEach(Array(ann.points.enumerated()), id: \.offset) { index, tip in
+            let selected = viewModel.selectedCalloutTip == index
+            // A selected arrow's grip is hollow and larger, like the start grip of a line.
+            Circle()
+                .fill(selected ? Color(nsColor: .controlBackgroundColor) : Color.accentColor)
+                .overlay(Circle().stroke(selected ? Color.accentColor : Color.white, lineWidth: selected ? 3 : 2))
+                .frame(width: selected ? 16 : 14, height: selected ? 16 : 14)
+                .position(viewModel.scaledPoint(tip, imageSize: imageSize, origin: origin))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        if viewModel.draggedCalloutTip != nil {
+            let active = viewModel.isOverCalloutBin
+            ZStack {
+                Circle()
+                    .fill(active ? Color.red : Color(nsColor: .controlBackgroundColor).opacity(0.92))
+                    .stroke(active ? Color.red : Color.secondary, lineWidth: 1.5)
+                Image(systemName: "trash")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(active ? Color.white : Color.primary)
+            }
+            .frame(width: active ? 40 : 34, height: active ? 40 : 34)
+            .position(center)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        } else {
+            ZStack {
+                Circle()
+                    .fill(Color(nsColor: .controlBackgroundColor))
+                    .stroke(Color.accentColor, lineWidth: 2)
+                Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(Color.accentColor)
+            }
+            .frame(width: 20, height: 20)
+            .position(center)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            ZStack {
+                Circle()
+                    .fill(Color.accentColor)
+                    .stroke(Color.white, lineWidth: 1.5)
+                Image(systemName: "plus")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(Color.white)
+            }
+            .frame(width: 18, height: 18)
+            .position(viewModel.scaledPoint(viewModel.calloutAddArrowPoint(ann), imageSize: imageSize, origin: origin))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
     private func drawAnnotation(_ annotation: ScreenshotAnnotation, in context: GraphicsContext, scaledRect: CGRect, imageSize: CGSize, origin: CGPoint, sourceImage: NSImage? = nil) {
         let color = annotation.color
         // Stroke widths are in source-image pixels; `imageSize` is the displayed image, so this
@@ -734,19 +874,20 @@ struct ScreenshotEditorCanvasView: View {
             let style = annotation.textBoxStyle
             let scale = imageSize.width / 800
             let body = CalloutTextLayout.bodyRect(for: annotation, rect: scaledRect, scale: scale)
-            let tip = annotation.points.first.map { viewModel.scaledPoint($0, imageSize: imageSize, origin: origin) }
-                ?? CGPoint(x: body.midX, y: body.midY)
-            let path = Path(CalloutGeometry.orientedPath(
-                body: body, tip: tip,
-                cornerRadius: style.cornerRadius * scale, pointerWidth: annotation.calloutPointerWidth * scale,
-                rotation: annotation.rotation, shape: annotation.calloutShape
-            ))
+            let pixelSize = CGSize(width: imageSize.width / pixelScale, height: imageSize.height / pixelScale)
+            // Drawn in source pixels and scaled to the view, so preview and export share every size.
+            let paths = CalloutRenderer.paths(annotation, imageSize: pixelSize,
+                                              transform: CGAffineTransform(translationX: origin.x, y: origin.y)
+                                                  .scaledBy(x: pixelScale, y: pixelScale))
+            let path = Path(paths.body)
             context.fill(path, with: .color(style.backgroundColor))
             if style.borderWidth > 0 {
                 context.stroke(path, with: .color(style.borderColor),
                                style: StrokeStyle(lineWidth: style.borderWidth * scale, lineJoin: .round))
             }
-            let pixelSize = CGSize(width: imageSize.width / pixelScale, height: imageSize.height / pixelScale)
+            if let ink = paths.ink {
+                context.fill(Path(ink), with: .color(CalloutRenderer.inkColor(style)))
+            }
             if let raster = CalloutTextLayout.raster(annotation, imageSize: pixelSize, cache: viewModel.calloutRasters) {
                 var rotated = context
                 rotated.translateBy(x: scaledRect.midX, y: scaledRect.midY)
