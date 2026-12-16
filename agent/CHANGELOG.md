@@ -4,6 +4,10 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 
 ## Unreleased
 
+
+### Added
+- `editor.annotate` callouts can have up to 16 arrows on macOS and Windows: give `points` one tip per arrow. Rectangle and oval callouts accept `calloutPointer`, a preset (`wedge`, `arrow`, `tapered`, `line`, `dashed`, `dotted`) or an object of details. Text and callouts accept `look` and `palette` ids, the same as the editor's pickers. Agent callouts still have no outline unless `lineWidth` is given.
+
 ## 0.6.0 - 2026-12-17
 
 ### Added
