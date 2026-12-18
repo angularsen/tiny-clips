@@ -2380,7 +2380,7 @@ private class RegionSelectionView: NSView {
         NSColor(white: 0.06, alpha: 1).setFill()
         imageRect.fill()
         if let geometry = magnifierGeometry, let sample, let pixel, let edge,
-           sample.bounds.contains(pixel),
+           geometry.sampleBounds(forImageBoundary: edge).intersects(sample.bounds),
            let context = NSGraphicsContext.current?.cgContext {
             drawMagnifierSample(
                 sample, geometry: geometry, pixel: pixel, edge: edge, in: imageRect, context: context
@@ -2423,13 +2423,22 @@ private class RegionSelectionView: NSView {
         _ sample: (bounds: CGRect, image: CGImage), geometry: RegionMagnifierGeometry,
         pixel: CGPoint, edge: CGPoint, in imageRect: NSRect, context: CGContext
     ) {
-        let cellWidth = imageRect.width / sample.bounds.width
-        let cellHeight = imageRect.height / sample.bounds.height
+        // Samples arrive after the pointer moves. Lay out the panel for where the pointer is now and
+        // put the latest sample at its own place in it, so the crosshair and pixel box stay locked
+        // to the pointer instead of jumping ahead of a stale image for a frame.
+        let frame = geometry.sampleBounds(forImageBoundary: edge)
+        let cellWidth = imageRect.width / frame.width
+        let cellHeight = imageRect.height / frame.height
         context.saveGState()
         context.clip(to: imageRect)
         context.interpolationQuality = .none
         context.setShouldAntialias(false)
-        context.draw(sample.image, in: imageRect)
+        context.draw(sample.image, in: NSRect(
+            x: imageRect.minX + (sample.bounds.minX - frame.minX) * cellWidth,
+            y: imageRect.maxY - (sample.bounds.maxY - frame.minY) * cellHeight,
+            width: sample.bounds.width * cellWidth,
+            height: sample.bounds.height * cellHeight
+        ))
 
         let highlightedRegion: CaptureRegion?
         if keyboardSelectionActive, let keyboardGeometry,
@@ -2444,12 +2453,12 @@ private class RegionSelectionView: NSView {
                 contentOrigin: geometry.contentRect.origin,
                 scaleFactor: geometry.scale,
                 imagePixelSize: CGSize(width: geometry.pixelWidth, height: geometry.pixelHeight)
-            ).intersection(sample.bounds)
+            ).intersection(frame)
             if !selection.isNull, !selection.isEmpty {
                 NSColor.systemBlue.withAlphaComponent(0.19).setFill()
                 NSRect(
-                    x: imageRect.minX + (selection.minX - sample.bounds.minX) * cellWidth,
-                    y: imageRect.maxY - (selection.maxY - sample.bounds.minY) * cellHeight,
+                    x: imageRect.minX + (selection.minX - frame.minX) * cellWidth,
+                    y: imageRect.maxY - (selection.maxY - frame.minY) * cellHeight,
                     width: selection.width * cellWidth,
                     height: selection.height * cellHeight
                 ).fill()
@@ -2457,12 +2466,12 @@ private class RegionSelectionView: NSView {
         }
 
         let grid = NSBezierPath()
-        for column in 1..<sample.image.width {
+        for column in 1..<Int(frame.width) {
             let x = imageRect.minX + CGFloat(column) * cellWidth
             grid.move(to: NSPoint(x: x, y: imageRect.minY))
             grid.line(to: NSPoint(x: x, y: imageRect.maxY))
         }
-        for row in 1..<sample.image.height {
+        for row in 1..<Int(frame.height) {
             let y = imageRect.minY + CGFloat(row) * cellHeight
             grid.move(to: NSPoint(x: imageRect.minX, y: y))
             grid.line(to: NSPoint(x: imageRect.maxX, y: y))
@@ -2472,16 +2481,16 @@ private class RegionSelectionView: NSView {
         grid.stroke()
 
         let pixelRect = NSRect(
-            x: imageRect.minX + (pixel.x - sample.bounds.minX) * cellWidth,
-            y: imageRect.maxY - (pixel.y - sample.bounds.minY + 1) * cellHeight,
+            x: imageRect.minX + (pixel.x - frame.minX) * cellWidth,
+            y: imageRect.maxY - (pixel.y - frame.minY + 1) * cellHeight,
             width: cellWidth, height: cellHeight
         )
         NSColor.yellow.setStroke()
         NSBezierPath(rect: pixelRect).stroke()
 
-        let x = min(max(imageRect.minX + (edge.x - sample.bounds.minX) * cellWidth,
+        let x = min(max(imageRect.minX + (edge.x - frame.minX) * cellWidth,
                         imageRect.minX + 0.5), imageRect.maxX - 0.5)
-        let y = min(max(imageRect.maxY - (edge.y - sample.bounds.minY) * cellHeight,
+        let y = min(max(imageRect.maxY - (edge.y - frame.minY) * cellHeight,
                         imageRect.minY + 0.5), imageRect.maxY - 0.5)
         let crosshair = NSBezierPath()
         crosshair.move(to: NSPoint(x: x, y: imageRect.minY))
