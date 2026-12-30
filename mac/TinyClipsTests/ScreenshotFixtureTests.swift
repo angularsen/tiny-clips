@@ -48,8 +48,10 @@ final class ScreenshotFixtureTests: XCTestCase {
             guard !arcs.isEmpty else { continue }
             // Puffs stay on the body, and the promised text area stays inside the cloud.
             let body = item.body.rect
-            let path = CalloutGeometry.path(body: body, tip: CGPoint(x: body.midX, y: body.midY),
-                                            cornerRadius: 0, pointerWidth: 0, shape: .thought)
+            let path = CGMutablePath()
+            for contour in CalloutGeometry.contours(body: body, tips: [], cornerRadius: 0, pointerWidth: 0, shape: .thought) {
+                contour.add(to: path)
+            }
             XCTAssertTrue(body.insetBy(dx: -0.001, dy: -0.001).contains(path.boundingBoxOfPath), item.description)
             let text = body.insetBy(dx: body.width * (1 - fixture.textFactor) / 2 + 0.01,
                                     dy: body.height * (1 - fixture.textFactor) / 2 + 0.01)
@@ -57,6 +59,81 @@ final class ScreenshotFixtureTests: XCTestCase {
                            CGPoint(x: text.minX, y: text.maxY), CGPoint(x: text.maxX, y: text.maxY)] {
                 XCTAssertTrue(path.contains(corner), "\(item.description) text corner \(corner)")
             }
+        }
+    }
+
+    func testSharedCalloutTipFixtures() throws {
+        struct Rect: Decodable {
+            var x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat
+            var rect: CGRect { CGRect(x: x, y: y, width: width, height: height) }
+        }
+        struct Wedge: Decodable { var first: FixturePoint, tip: FixturePoint, second: FixturePoint }
+        struct RectangleCase: Decodable {
+            var description: String, body: Rect, tips: [FixturePoint], cornerRadius: CGFloat, pointerWidth: CGFloat
+            var expected: [Wedge]
+        }
+        struct OvalCase: Decodable {
+            var description: String, body: Rect, tips: [FixturePoint], pointerWidth: CGFloat, expected: [Int]
+        }
+        struct Dot: Decodable { var center: FixturePoint, radius: CGFloat }
+        struct DotCase: Decodable {
+            var description: String, body: Rect, tip: FixturePoint, pointerWidth: CGFloat, expected: [Dot]
+        }
+        struct BoundaryCase: Decodable {
+            var description: String, shape: String, body: Rect, cornerRadius: CGFloat, toward: FixturePoint
+            var expected: FixturePoint
+        }
+        struct Fixture: Decodable {
+            var rectangles: [RectangleCase], ovals: [OvalCase], thoughtDots: [DotCase], boundaries: [BoundaryCase]
+        }
+        let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: fixtureURL("callout", "tips.json")))
+        XCTAssertFalse(fixture.rectangles.isEmpty)
+
+        for item in fixture.rectangles {
+            let tips = item.tips.map(\.point)
+            let contours = CalloutGeometry.contours(body: item.body.rect, tips: tips, cornerRadius: item.cornerRadius,
+                                                    pointerWidth: item.pointerWidth, shape: .rectangle)
+            let path = try XCTUnwrap(contours.first, item.description)
+            XCTAssertEqual(contours.count, 1, item.description)
+            let ends = [path.start] + path.segments.map(\.end)
+            let wedgeTips = path.segments.indices.filter { tips.contains(path.segments[$0].end) }
+            XCTAssertEqual(wedgeTips.count, item.expected.count, item.description)
+            for (index, expected) in zip(wedgeTips, item.expected) {
+                let label = "\(item.description) wedge \(index)"
+                assertPoint(ends[index], expected.first, "\(label) first")
+                assertPoint(path.segments[index].end, expected.tip, "\(label) tip")
+                assertPoint(path.segments[index + 1].end, expected.second, "\(label) second")
+            }
+        }
+
+        for item in fixture.ovals {
+            let tips = item.tips.map(\.point)
+            let path = try XCTUnwrap(CalloutGeometry.contours(body: item.body.rect, tips: tips, cornerRadius: 0,
+                                                              pointerWidth: item.pointerWidth, shape: .oval).first)
+            var order = path.segments.compactMap { segment in tips.firstIndex(of: segment.end) }
+            // The contour is closed: compare the cycle from the first expected tip.
+            if let first = item.expected.first, let at = order.firstIndex(of: first) {
+                order = Array(order[at...] + order[..<at])
+            }
+            XCTAssertEqual(order, item.expected, item.description)
+        }
+
+        for item in fixture.thoughtDots {
+            let contours = CalloutGeometry.contours(body: item.body.rect, tips: [item.tip.point], cornerRadius: 0,
+                                                    pointerWidth: item.pointerWidth, shape: .thought)
+            let dots = contours.dropFirst().compactMap { $0.segments.first?.arc }
+            XCTAssertEqual(dots.count, item.expected.count, item.description)
+            for (index, (dot, expected)) in zip(dots, item.expected).enumerated() {
+                assertPoint(dot.center, expected.center, "\(item.description) dot \(index)")
+                XCTAssertEqual(dot.radiusX, expected.radius, accuracy: tolerance, "\(item.description) dot \(index)")
+            }
+        }
+
+        for item in fixture.boundaries {
+            let shape = try XCTUnwrap(CalloutShape(rawValue: item.shape))
+            assertPoint(CalloutConnectorGeometry.boundaryPoint(body: item.body.rect, cornerRadius: item.cornerRadius,
+                                                               shape: shape, toward: item.toward.point),
+                        item.expected, item.description)
         }
     }
 

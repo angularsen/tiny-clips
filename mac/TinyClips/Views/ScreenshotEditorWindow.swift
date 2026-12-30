@@ -2476,6 +2476,9 @@ extension ScreenshotPropertyInspector {
                         }
                     }
                 }
+                if viewModel.showsCalloutPointerStyle {
+                    CalloutPointerControls(viewModel: viewModel)
+                }
 
                 HStack {
                     Text("Font").accessibilityHidden(true)
@@ -2569,6 +2572,7 @@ extension ScreenshotPropertyInspector {
                     .padding(.top, 6)
                 }
                 if viewModel.selectedCallout != nil {
+                    CalloutArrowControls(viewModel: viewModel)
                     calloutPositionControls
                 }
             }

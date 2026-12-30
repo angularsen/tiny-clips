@@ -1026,7 +1026,8 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
             ]] as [Any], imagePixelSize: size)
             let image = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
             for (x, y, isInk) in [(98, 36, shape == "rectangle"), (267, 70, true),
-                                  (282, 70, shape != "thought"), (294, 70, true), (323, 70, true)] {
+                                  (282, 70, shape != "thought"), (291, 70, shape != "thought"),
+                                  (303, 70, true), (323, 70, true)] {
                 let point = CGPoint(x: CGFloat(x) / size.width, y: CGFloat(y) / size.height)
                 XCTAssertEqual(editor.annotationIndex(at: point) != nil, isInk, "\(shape) (\(x), \(y))")
                 let pixel = try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB))
@@ -1126,12 +1127,23 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         XCTAssertEqual(opposite.x, corners[0].x, accuracy: 0.01)
         XCTAssertEqual(opposite.y, corners[0].y, accuracy: 0.01)
 
+        // Away from the middle grip, a body drag carries the arrow along.
         let center = RotatableAnnotationGeometry.center(of: resized.rect, in: size)
-        editor.handleDragEnd(start: CGPoint(x: center.x / size.width, y: center.y / size.height),
-                             end: CGPoint(x: (center.x + 10) / size.width, y: center.y / size.height),
+        let grab = CGPoint(x: center.x, y: center.y + 25)
+        editor.handleDragEnd(start: CGPoint(x: grab.x / size.width, y: grab.y / size.height),
+                             end: CGPoint(x: (grab.x + 10) / size.width, y: grab.y / size.height),
                              displaySize: size)
-        XCTAssertEqual((editor.annotations[0].rect.minX - resized.rect.minX) * size.width, 10, accuracy: 0.01)
-        XCTAssertEqual((editor.annotations[0].points[0].x - resized.points[0].x) * size.width, 10, accuracy: 0.01)
+        let moved = editor.annotations[0]
+        XCTAssertEqual((moved.rect.minX - resized.rect.minX) * size.width, 10, accuracy: 0.01)
+        XCTAssertEqual((moved.points[0].x - resized.points[0].x) * size.width, 10, accuracy: 0.01)
+
+        // The middle grip moves only the body; the tip stays where it points.
+        let middle = RotatableAnnotationGeometry.center(of: moved.rect, in: size)
+        editor.handleDragEnd(start: CGPoint(x: middle.x / size.width, y: middle.y / size.height),
+                             end: CGPoint(x: (middle.x + 10) / size.width, y: middle.y / size.height),
+                             displaySize: size)
+        XCTAssertEqual((editor.annotations[0].rect.minX - moved.rect.minX) * size.width, 10, accuracy: 0.01)
+        XCTAssertEqual(editor.annotations[0].points, moved.points)
     }
 
     func testCalloutShortcutDoesNotStealControlOrTextInput() {
@@ -1195,14 +1207,14 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         XCTAssertTrue(editor.updateSelectedAnnotationRotationDegrees(90))
         let output = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
         let body = try XCTUnwrap(output.colorAt(x: 190, y: 100)?.usingColorSpace(.deviceRGB))
-        let pointer = try XCTUnwrap(output.colorAt(x: 170, y: 135)?.usingColorSpace(.deviceRGB))
+        let pointer = try XCTUnwrap(output.colorAt(x: 165, y: 135)?.usingColorSpace(.deviceRGB))
         XCTAssertLessThan(body.redComponent, 0.3)
         XCTAssertLessThan(pointer.redComponent, 0.3)
         let crop = try XCTUnwrap(editor.renderFinalImage(
             croppingTo: CGRect(x: 150, y: 80, width: 80, height: 100),
             includesExportDecorations: false
         ))
-        let croppedPointer = try XCTUnwrap(crop.colorAt(x: 20, y: 55)?.usingColorSpace(.deviceRGB))
+        let croppedPointer = try XCTUnwrap(crop.colorAt(x: 15, y: 55)?.usingColorSpace(.deviceRGB))
         XCTAssertLessThan(croppedPointer.redComponent, 0.3)
     }
 
@@ -1293,11 +1305,7 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
             XCTAssertNotNil(CalloutGeometry.attachment(body: body, tip: tip,
                                                        cornerRadius: callout.textBoxStyle.cornerRadius * scale,
                                                        pointerWidth: callout.calloutPointerWidth * scale))
-            let path = CalloutGeometry.path(body: body, tip: tip,
-                                            cornerRadius: callout.textBoxStyle.cornerRadius * scale,
-                                            pointerWidth: callout.calloutPointerWidth * scale)
-            let footprint = path.boundingBoxOfPath.insetBy(dx: -callout.textBoxStyle.borderWidth * scale / 2,
-                                                            dy: -callout.textBoxStyle.borderWidth * scale / 2)
+            let footprint = CalloutRenderer.visualBounds(callout, imageSize: size)
             XCTAssertGreaterThanOrEqual(footprint.minX, -0.001)
             XCTAssertGreaterThanOrEqual(footprint.minY, -0.001)
             XCTAssertLessThanOrEqual(footprint.maxX, size.width + 0.001)
@@ -2729,6 +2737,154 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    // MARK: - Callout arrows and pointer styles
+
+    @MainActor
+    private func placedCallout(_ editor: ScreenshotEditorViewModel) throws -> Int {
+        editor.chooseRectangleCallout()
+        XCTAssertTrue(editor.placeCallout(at: CGPoint(x: 0.5, y: 0.3), text: "Hello"))
+        return try XCTUnwrap(editor.selectedAnnotationIndex)
+    }
+
+    @MainActor
+    func testAddingSelectingAndRemovingCalloutArrowsAreUndoable() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let index = try placedCallout(editor)
+        let size = CGSize(width: 400, height: 200)
+        XCTAssertEqual(editor.annotations[index].points.count, 1)
+
+        XCTAssertTrue(editor.addDefaultCalloutArrow())
+        let two = editor.annotations[index]
+        XCTAssertEqual(two.points.count, 2)
+        XCTAssertEqual(editor.selectedCalloutTip, 1)
+        XCTAssertTrue(CalloutRenderer.tipIsVisible(two, imageSize: size, index: 1))
+        XCTAssertEqual(CalloutRenderer.metrics(two, imageSize: size).tips.count, 2)
+
+        XCTAssertTrue(editor.selectCalloutArrow())
+        XCTAssertEqual(editor.selectedCalloutTip, 0)
+        XCTAssertTrue(editor.selectCalloutArrow(backwards: true))
+        XCTAssertEqual(editor.selectedCalloutTip, 1)
+
+        XCTAssertTrue(editor.removeSelectedCalloutArrow())
+        XCTAssertEqual(editor.annotations[index].points.count, 1)
+        editor.undo()
+        XCTAssertEqual(editor.annotations[index].points, two.points)
+        editor.undo()
+        XCTAssertEqual(editor.annotations[index].points.count, 1)
+    }
+
+    @MainActor
+    func testCalloutArrowsStopAtTheMaximum() throws {
+        let (editor, cleanup) = try makeEditor(width: 1600, height: 1200)
+        defer { cleanup() }
+        let index = try placedCallout(editor)
+        var callout = editor.annotations[index]
+        callout.points = Array(repeating: callout.points[0], count: CalloutGeometry.maximumTips)
+        editor.annotations[index] = callout
+        XCTAssertFalse(editor.addDefaultCalloutArrow())
+        XCTAssertEqual(editor.annotations[index].points.count, CalloutGeometry.maximumTips)
+        XCTAssertNotNil(editor.calloutError)
+    }
+
+    @MainActor
+    func testDeleteRemovesTheSelectedArrowBeforeTheCallout() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let index = try placedCallout(editor)
+        XCTAssertTrue(editor.addDefaultCalloutArrow())
+        XCTAssertTrue(editor.deleteSelectedAnnotation())
+        XCTAssertEqual(editor.annotations.count, 1)
+        XCTAssertEqual(editor.annotations[index].points.count, 1)
+    }
+
+    @MainActor
+    func testDraggingOutACalloutKeepsTheTipWhereTheDragBegan() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let size = CGSize(width: 400, height: 200)
+        editor.chooseRectangleCallout()
+        let start = CGPoint(x: 0.2, y: 0.8), end = CGPoint(x: 0.6, y: 0.3)
+        editor.handleDrag(start: start, current: end, displaySize: size)
+        let draft = try XCTUnwrap(editor.currentAnnotation)
+        XCTAssertEqual(draft.text, ScreenshotEditorViewModel.calloutDraftText)
+        XCTAssertEqual(draft.points, [start])
+        editor.handleDragEnd(start: start, end: end, displaySize: size)
+        XCTAssertNil(editor.currentAnnotation)
+        XCTAssertTrue(editor.isEditingText)
+        editor.textEditValue = "Look here"
+        editor.commitTextAnnotation()
+        let callout = try XCTUnwrap(editor.annotations.last)
+        XCTAssertEqual(callout.tool, .callout)
+        XCTAssertEqual(callout.text, "Look here")
+        XCTAssertEqual(callout.points, [start])
+        XCTAssertTrue(CalloutRenderer.tipIsVisible(callout, imageSize: size, index: 0))
+        XCTAssertEqual(callout.rect.midX, end.x, accuracy: 0.05)
+        XCTAssertEqual(callout.rect.midY, end.y, accuracy: 0.1)
+    }
+
+    @MainActor
+    func testCancellingADraggedOutCalloutAddsNothing() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let size = CGSize(width: 400, height: 200)
+        editor.chooseRectangleCallout()
+        editor.handleDragEnd(start: CGPoint(x: 0.2, y: 0.8), end: CGPoint(x: 0.6, y: 0.3), displaySize: size)
+        editor.cancelTextAnnotation()
+        XCTAssertTrue(editor.annotations.isEmpty)
+        // A later click places a callout the usual way, without the old tip.
+        XCTAssertTrue(editor.placeCallout(at: CGPoint(x: 0.5, y: 0.3), text: "Hi"))
+        XCTAssertNotEqual(editor.annotations.last?.points, [CGPoint(x: 0.2, y: 0.8)])
+    }
+
+    @MainActor
+    func testPointerStyleIsStoredAndUndoable() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let index = try placedCallout(editor)
+        let before = editor.annotations[index].calloutPointer
+        XCTAssertEqual(before, .wedge)
+        editor.setCalloutPointerPreset(.dashed)
+        XCTAssertEqual(editor.annotations[index].calloutPointer, .dashed)
+        // Like the pointer width, editing a selected callout leaves the default for new ones.
+        XCTAssertEqual(editor.calloutPointerDefault, .wedge)
+        editor.undo()
+        XCTAssertEqual(editor.annotations[index].calloutPointer, before)
+        editor.redo()
+        XCTAssertEqual(editor.annotations[index].calloutPointer, .dashed)
+    }
+
+    @MainActor
+    func testPointerStyleWithNothingSelectedIsTheCalloutShapesStyle() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.chooseRectangleCallout()
+        XCTAssertNil(editor.lookStyle.tools.labels["rectangle"]?.pointer)
+        editor.setCalloutPointerPreset(.dashed)
+        XCTAssertEqual(editor.calloutPointerDefault, .dashed)
+        XCTAssertEqual(editor.lookStyle.tools.labels["rectangle"]?.pointer, .dashed)
+        XCTAssertTrue(editor.placeCallout(at: CGPoint(x: 0.3, y: 0.3), text: "Next"))
+        XCTAssertEqual(editor.annotations.last?.calloutPointer, .dashed)
+        // The wedge is the default and is saved as no pointer, so existing styles are unchanged.
+        editor.selectedAnnotationIndex = nil
+        editor.setCalloutPointerPreset(.wedge)
+        XCTAssertNil(editor.lookStyle.tools.labels["rectangle"]?.pointer)
+    }
+
+    @MainActor
+    func testSavedLabelKeepsThePointerStyle() throws {
+        var label = ScreenshotToolStyles.Label(accent: ScreenshotLookColor(Color.red))
+        label.pointer = .tapered
+        let decoded = try JSONDecoder().decode(ScreenshotToolStyles.Label.self, from: JSONEncoder().encode(label))
+        XCTAssertEqual(decoded.pointer, .tapered)
+        XCTAssertTrue(decoded.isValid)
+        label.pointer?.width = 1000
+        XCTAssertFalse(label.isValid)
+        let legacy = try JSONDecoder().decode(ScreenshotToolStyles.Label.self, from: JSONEncoder().encode(
+            ScreenshotToolStyles.Label(accent: ScreenshotLookColor(Color.red))))
+        XCTAssertNil(legacy.pointer)
+    }
 
     @MainActor
     private func makeEditor(width: Int = 400, height: Int = 200) throws -> (ScreenshotEditorViewModel, () -> Void) {

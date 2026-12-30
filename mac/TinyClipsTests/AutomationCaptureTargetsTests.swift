@@ -530,12 +530,15 @@ final class AutomationCaptureTargetsTests: XCTestCase {
             "points": [["x": 180, "y": 150]], "text": "Hello"
         ]
         let changes: [[String: Any]] = [
-            ["text": " \n"], ["points": []], ["points": [["x": 1, "y": 1], ["x": 2, "y": 2]]],
+            ["text": " \n"], ["points": []], ["points": Array(repeating: ["x": 1, "y": 1], count: 17)],
             ["points": [["x": 401, "y": 1]]], ["pointerWidth": 501], ["cornerRadius": -1],
             ["padding": 501], ["lineWidth": 201], ["fontSize": 1001],
             ["bounds": ["x": 10, "y": 190, "width": 160, "height": 10]],
             ["bounds": ["x": 0, "y": 10, "width": 160, "height": 30], "lineWidth": 2],
-            ["padding": 100], ["calloutShape": "none"], ["calloutShape": 1], ["calloutShape": NSNull()]
+            ["padding": 100], ["calloutShape": "none"], ["calloutShape": 1], ["calloutShape": NSNull()],
+            ["calloutPointer": "zigzag"], ["calloutPointer": 1], ["calloutPointer": ["color": "red"]],
+            ["calloutPointer": ["width": 41]], ["calloutPointer": ["tipEnd": "square"]],
+            ["calloutShape": "thought", "calloutPointer": "arrow"]
         ]
         for change in changes {
             let value = valid.merging(change) { _, new in new }
@@ -549,6 +552,52 @@ final class AutomationCaptureTargetsTests: XCTestCase {
             "type": "text", "text": "Hi", "bounds": ["x": 10, "y": 10, "width": 100, "height": 50],
             "calloutShape": "oval"
         ]], imagePixelSize: imageSize))
+    }
+
+    func testCalloutStyleFieldsRejectOtherTypes() {
+        let bounds: [String: Any] = ["x": 0, "y": 0, "width": 50, "height": 10]
+        for value: [String: Any] in [
+            ["type": "text", "bounds": bounds, "text": "a", "calloutPointer": "arrow"],
+            ["type": "rectangle", "bounds": bounds, "calloutPointer": "arrow"],
+        ] {
+            XCTAssertThrowsError(try AutomationAnnotations.parse([value], imagePixelSize: imageSize), "\(value)")
+        }
+    }
+
+    func testCalloutMapsTipsAndPointerStyles() throws {
+        let base: [String: Any] = [
+            "type": "callout", "bounds": ["x": 10, "y": 10, "width": 100, "height": 20],
+            "points": [["x": 30, "y": 80]], "text": "A"
+        ]
+        let parsed = try AutomationAnnotations.parse([
+            base.merging(["points": [["x": 30, "y": 80], ["x": 90, "y": 80]]]) { _, new in new },
+            base.merging(["calloutPointer": "dashed"]) { _, new in new },
+            base.merging(["calloutShape": "oval", "calloutPointer": [
+                "preset": "arrow", "line": "dotted", "bubbleEnd": "dot", "width": 6, "taper": 0.5,
+                "bend": -0.3, "endSize": 2, "partOfBubble": false,
+            ] as [String: Any]]) { _, new in new },
+            base.merging(["calloutPointer": ["tipEnd": "arrow"]]) { _, new in new },
+        ] as [Any], imagePixelSize: imageSize)
+        XCTAssertEqual(parsed[0].points, [CGPoint(x: 30 / imageSize.width, y: 80 / imageSize.height),
+                                          CGPoint(x: 90 / imageSize.width, y: 80 / imageSize.height)])
+        XCTAssertEqual(parsed[0].calloutPointer, .wedge)
+        XCTAssertEqual(parsed[1].calloutPointer, .dashed)
+        var detailed = CalloutPointerStyle.arrow
+        detailed.dash = .dotted
+        detailed.start = .dot
+        detailed.width = 6
+        detailed.taper = 0.5
+        detailed.bend = -0.3
+        detailed.headScale = 2
+        detailed.merged = false
+        XCTAssertEqual(parsed[2].calloutPointer, detailed)
+        // Details without a preset start from a plain line at full end size.
+        var line = CalloutPointerStyle.line
+        line.end = .arrow
+        line.headScale = 1
+        XCTAssertEqual(parsed[3].calloutPointer, line)
+        // Agent callouts keep the wire default: no outline unless lineWidth asks for one.
+        XCTAssertEqual(parsed[0].textBoxStyle.borderWidth, 0)
     }
 
     func testCalloutPreservesAgentMetricsAboveInspectorLimits() throws {

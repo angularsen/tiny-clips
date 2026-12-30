@@ -15,6 +15,10 @@ enum AutomationAnnotations {
         "lineWidth", "fontSize", "redactionLevel", "redactionStyle", "emoji",
         "pointerStyle", "opacity", "shadow", "calloutShape", "pointerWidth", "cornerRadius", "padding", "zoom", "glassOptics",
         "starPoints", "starInnerRatio", "polygonSides", "style", "strokeGradient", "fillGradient",
+        "calloutPointer",
+    ]
+    private static let calloutPointerKeys: Set<String> = [
+        "preset", "line", "tipEnd", "bubbleEnd", "width", "taper", "bend", "endSize", "partOfBubble",
     ]
 
     /// Validates every annotation against `imagePixelSize` and returns editor annotations in
@@ -94,7 +98,9 @@ enum AutomationAnnotations {
         var points = try parsePoints(object["points"], imagePixelSize: size, label: label)
         switch tool {
         case .callout:
-            guard points.count == 1 else { throw fail("points must contain exactly one pointer tip for callout.") }
+            guard (1...CalloutGeometry.maximumTips).contains(points.count) else {
+                throw fail("points must contain 1 to \(CalloutGeometry.maximumTips) pointer tips.")
+            }
         case .pencil:
             guard points.count >= 2 else { throw fail("points needs at least 2 points for pen.") }
         case .arrow, .line:
@@ -121,6 +127,12 @@ enum AutomationAnnotations {
                 throw fail("calloutShape must be rectangle, oval, or thought.")
             }
             calloutShape = shape
+        }
+        var calloutPointer = CalloutPointerStyle.wedge
+        if let value = object["calloutPointer"] {
+            guard tool == .callout else { throw fail("calloutPointer is only used by callout.") }
+            guard calloutShape != .thought else { throw fail("calloutPointer is not used by thought callouts.") }
+            calloutPointer = try parseCalloutPointer(value, label: "\(label).calloutPointer")
         }
         // Agents have no editor color, so callouts start from one fixed red on both platforms.
         let theme = tool == .callout ? calloutShape.theme(key: calloutKeyColor) : nil
@@ -271,16 +283,13 @@ enum AutomationAnnotations {
                 cornerRadius: try metric("cornerRadius", default: 6) * scale
             )
             annotation.calloutPointerWidth = try metric("pointerWidth", default: 24) * scale
+            annotation.calloutPointer = calloutPointer
             annotation.calloutMinimumHeight = bounds.height / size.height
             guard let reflowed = CalloutTextLayout.reflow(annotation, imageSize: size) else {
                 throw fail("callout text does not fit in the image; increase its width or reduce text, font size, or padding.")
             }
             annotation.rect = reflowed
-            let body = RotatableAnnotationGeometry.scaledRect(reflowed, in: size)
-            let outline = CalloutGeometry.path(body: body, tip: points[0],
-                                               cornerRadius: annotation.textBoxStyle.cornerRadius / scale,
-                                               pointerWidth: annotation.calloutPointerWidth / scale, shape: calloutShape).boundingBoxOfPath
-                .insetBy(dx: -lineWidth / 2, dy: -lineWidth / 2)
+            let outline = CalloutRenderer.visualBounds(annotation, imageSize: size)
             guard outline.minX >= -0.001, outline.minY >= -0.001,
                   outline.maxX <= size.width + 0.001, outline.maxY <= size.height + 0.001 else {
                 throw fail("callout outline must fit inside the image.")
@@ -347,6 +356,72 @@ enum AutomationAnnotations {
             throw fail("pointerStyle, opacity, and shadow are only used by pointer.")
         }
         return annotation
+    }
+
+    /// A preset name, or an object of details. Details without a preset (or on a wedge) start
+    /// from a plain line at full end size, like Windows.
+    static func parseCalloutPointer(_ value: Any, label: String) throws -> CalloutPointerStyle {
+        func preset(_ name: String?, _ label: String) throws -> CalloutPointerStyle {
+            switch name {
+            case nil, "wedge": return .wedge
+            case "arrow": return .arrow
+            case "tapered": return .tapered
+            case "line": return .line
+            case "dashed": return .dashed
+            case "dotted": return .dotted
+            default: throw AutomationError(.invalidParams, "\(label) must be wedge, arrow, tapered, line, dashed, or dotted.")
+            }
+        }
+        if let name = value as? String { return try preset(name, label) }
+        guard let object = value as? [String: Any] else {
+            throw AutomationError(.invalidParams, "\(label) must be a preset name or an object.")
+        }
+        if let unknown = object.keys.sorted().first(where: { !calloutPointerKeys.contains($0) }) {
+            throw AutomationError(.invalidParams, "\(label).\(unknown) is not supported.")
+        }
+        var style = try preset(try optionalString(object["preset"], key: "preset", label: label), "\(label).preset")
+        if style.kind == .wedge, object.keys.contains(where: { $0 != "preset" }) {
+            style = .line
+            style.end = .none
+            style.headScale = 1
+        }
+        func end(_ key: String, _ fallback: CalloutLineEnd) throws -> CalloutLineEnd {
+            switch try optionalString(object[key], key: key, label: label) {
+            case nil: return fallback
+            case "none": return .none
+            case "arrow": return .arrow
+            case "dot": return .dot
+            default: throw AutomationError(.invalidParams, "\(label).\(key) must be none, arrow, or dot.")
+            }
+        }
+        func number(_ key: String, _ range: ClosedRange<CGFloat>, _ fallback: CGFloat) throws -> CGFloat {
+            guard let raw = object[key] else { return fallback }
+            guard let value = AutomationValue.double(raw), value.isFinite, range.contains(CGFloat(value)) else {
+                throw AutomationError(.invalidParams,
+                                      "\(label).\(key) must be a number from \(range.lowerBound.formatted()) to \(range.upperBound.formatted()).")
+            }
+            return CGFloat(value)
+        }
+        switch try optionalString(object["line"], key: "line", label: label) {
+        case nil: break
+        case "solid": style.dash = .solid
+        case "dashed": style.dash = .dashed
+        case "dotted": style.dash = .dotted
+        default: throw AutomationError(.invalidParams, "\(label).line must be solid, dashed, or dotted.")
+        }
+        style.end = try end("tipEnd", style.end)
+        style.start = try end("bubbleEnd", style.start)
+        style.width = try number("width", 0...CalloutPointerStyle.maximumWidth, style.width)
+        style.taper = try number("taper", 0...1, style.taper)
+        style.bend = try number("bend", -CalloutPointerStyle.maximumBend...CalloutPointerStyle.maximumBend, style.bend)
+        style.headScale = try number("endSize", CalloutPointerStyle.headScaleRange, style.headScale)
+        if let raw = object["partOfBubble"] {
+            guard let merged = AutomationValue.bool(raw) else {
+                throw AutomationError(.invalidParams, "\(label).partOfBubble must be true or false.")
+            }
+            style.merged = merged
+        }
+        return style.normalized()
     }
 
     static func parseBounds(_ value: Any?, imagePixelSize size: CGSize, label: String) throws -> CGRect {

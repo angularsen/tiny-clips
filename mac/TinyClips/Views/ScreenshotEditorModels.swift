@@ -1041,7 +1041,8 @@ enum CalloutGeometry {
         return CalloutAttachment(edge: .left, first: CGPoint(x: left, y: y + half), second: CGPoint(x: left, y: y - half))
     }
 
-    /// Filled contours in top-left image coordinates. A speech tail replaces part of the body edge.
+    /// Filled contours in top-left image coordinates for a callout with one tip, as Studio draws it.
+    /// A speech tail replaces part of the body edge.
     static func path(body: CGRect, tip: CGPoint, cornerRadius: CGFloat, pointerWidth: CGFloat,
                      shape: CalloutShape = .rectangle) -> CGPath {
         let path = CGMutablePath()
@@ -1122,18 +1123,6 @@ enum CalloutGeometry {
         }
         return path
     }
-
-    /// The stored tip is in image coordinates, not rotated body-local coordinates.
-    static func orientedPath(body: CGRect, tip: CGPoint, cornerRadius: CGFloat,
-                             pointerWidth: CGFloat, rotation: CGFloat, shape: CalloutShape = .rectangle) -> CGPath {
-        let center = CGPoint(x: body.midX, y: body.midY)
-        let localTip = RotatableAnnotationGeometry.rotate(tip, around: center, by: -rotation)
-        let local = path(body: body, tip: localTip, cornerRadius: cornerRadius, pointerWidth: pointerWidth, shape: shape)
-        var transform = CGAffineTransform(translationX: center.x, y: center.y)
-            .rotated(by: rotation)
-            .translatedBy(x: -center.x, y: -center.y)
-        return local.copy(using: &transform) ?? local
-    }
 }
 
 struct ScreenshotAnnotation: Identifiable {
@@ -1161,6 +1150,8 @@ struct ScreenshotAnnotation: Identifiable {
     var wrapsText = false
     /// Callout metrics use the editor's 800-pixel reference width; the tip is normalized.
     var calloutPointerWidth: CGFloat = 24
+    /// How every arrow of a callout is drawn: the classic wedge or a connector line.
+    var calloutPointer: CalloutPointerStyle = .wedge
     var calloutMinimumHeight: CGFloat = 0
     /// The body follows its text's width until the user sets a width; then the text wraps inside it.
     var calloutAutoWidth = false

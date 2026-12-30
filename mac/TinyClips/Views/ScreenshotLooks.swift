@@ -257,12 +257,15 @@ struct ScreenshotToolStyles: Codable, Equatable {
         var italic = false
         var underline = false
         var pointerWidth: CGFloat?
+        /// Rectangle and oval callouts only; nil is the wedge.
+        var pointer: CalloutPointerStyle?
 
         var isValid: Bool {
             !family.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && family.count <= 128
                 && family.rangeOfCharacter(from: CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "/\\:"))) == nil
                 && ScreenshotEditorViewModel.textFontSizeRange.contains(size) && box?.isValid != false
                 && (pointerWidth.map { $0 > 0 && $0 <= 120 } ?? true)
+                && (pointer.map { $0.normalized() == $0 } ?? true)
         }
     }
 
