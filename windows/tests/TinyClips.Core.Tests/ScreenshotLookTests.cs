@@ -118,6 +118,53 @@ public sealed class ScreenshotLookTests
     }
 
     [Fact]
+    public void CalloutPointerIsSavedWithStylesAndLeftAloneByPaint()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(folder.FullName, "looks.json");
+            var catalog = new ScreenshotLookCatalog(path);
+            var tools = Complete().Tools;
+            var pointer = CalloutPointerStyle.Tapered with { Bend = 0.3, Merged = false };
+            tools = tools with { Labels = tools.Labels.With(CalloutShape.Rectangle, tools.Labels.Rectangle with { Pointer = pointer }) };
+            var look = catalog.Create("Pointers", Complete() with { Tools = tools });
+
+            var other = new ScreenshotLookCatalog(path);
+            other.Reload();
+            Assert.Equal(pointer, Assert.Single(other.Looks).Style.Tools.Labels.Rectangle.Pointer);
+            Assert.Null(other.Looks[0].Style.Tools.Labels.Oval.Pointer);
+            var labels = JsonNode.Parse(File.ReadAllText(path))!["Looks"]![0]!["Style"]!["Tools"]!["Labels"]!;
+            var json = labels["Rectangle"]!["Pointer"]!.AsObject();
+            Assert.Equal(["Bend", "Dash", "End", "HeadScale", "Kind", "Merged", "Start", "Taper", "Width"], json.Select(p => p.Key).Order());
+            Assert.Equal((int)CalloutPointerKind.Connector, json["Kind"]!.GetValue<int>());
+            Assert.False(labels["Oval"]!.AsObject().ContainsKey("Pointer"));
+
+            // Pointer is shape, not paint.
+            Assert.Equal(pointer, tools.WithPaint(Marks).Labels.Rectangle.Pointer);
+            var mark = new ScreenshotAnnotation { Tool = EditTool.Callout, CalloutShape = CalloutShape.Rectangle, Text = "Keep",
+                CalloutPointer = CalloutPointerStyle.Dotted };
+            tools.Restyle(mark, true);
+            Assert.Equal(CalloutPointerStyle.Dotted, mark.CalloutPointer);
+
+            var valid = File.ReadAllText(path);
+            Action<JsonObject>[] corruptions = [
+                p => p["Width"] = CalloutPointerStyle.MaximumWidth + 1, p => p["Kind"] = 7, p => p.Remove("Merged"),
+                p => p["HeadScale"] = 0,
+            ];
+            foreach (var corrupt in corruptions)
+            {
+                var file = JsonNode.Parse(valid)!;
+                corrupt(file["Looks"]![0]!["Style"]!["Tools"]!["Labels"]!["Rectangle"]!["Pointer"]!.AsObject());
+                File.WriteAllText(path, file.ToJsonString());
+                Assert.Throws<InvalidDataException>(catalog.Reload);
+                Assert.Equal(look, Assert.Single(catalog.Looks));
+            }
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [Fact]
     public void RestyleUsesActualVariantsWithoutChangingGeometryOrTypography()
     {
         var tools = Complete().Tools;

@@ -68,6 +68,11 @@ public sealed record LookStrokes(LookStroke Rectangle, LookStroke Ellipse, LookS
 public sealed record LookText(Color Accent, Color? Foreground, TextBoxStyle Box, string Font, double Size,
     bool Bold, bool Italic, bool Underline, bool Strikethrough, double? PointerWidth)
 {
+    /// <summary>Pointer style for new rectangle and oval callouts; null is the wedge. Shape, not
+    /// paint: <see cref="ScreenshotLookTools.WithPaint"/> and Restyle leave it alone.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CalloutPointerStyle? Pointer { get; init; }
+
     public Color Color => Foreground ?? (Box.BackgroundColor.A > 0 ? TextBoxStyle.ContrastTextColor(Box.BackgroundColor, Size) : Accent);
 
     internal bool IsValid => !string.IsNullOrWhiteSpace(Font) && Font.Length <= 128 && !Font.Any(char.IsControl)
@@ -77,7 +82,9 @@ public sealed record LookText(Color Accent, Color? Foreground, TextBoxStyle Box,
         && Box.Padding is >= 0 and <= TextBoxStyle.MaximumPadding
         && Box.CornerRadius is >= 0 and <= TextBoxStyle.MaximumCornerRadius
         && Box.BorderWidth is >= 0 and <= TextBoxStyle.MaximumBorderWidth
-        && PointerWidth is null or >= 0 and <= 120;
+        && PointerWidth is null or >= 0 and <= 120
+        && (Pointer is not { } pointer || (pointer.Normalized() == pointer && Enum.IsDefined(pointer.Kind)
+            && Enum.IsDefined(pointer.Dash) && Enum.IsDefined(pointer.Start) && Enum.IsDefined(pointer.End)));
 }
 
 public sealed record LookLabels(LookText Plain, LookText Rectangle, LookText Oval, LookText Thought)

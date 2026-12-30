@@ -794,7 +794,11 @@ public sealed class CaptureSettingsTests
             {
                 Rectangle = initial.Strokes.Rectangle with { Ink = ink, HasFill = true, Fill = fill },
             },
-            Labels = initial.Labels with { Thought = initial.Labels.Thought with { Bold = true } },
+            Labels = initial.Labels with
+            {
+                Thought = initial.Labels.Thought with { Bold = true },
+                Oval = initial.Labels.Oval with { Pointer = CalloutPointerStyle.Dashed },
+            },
         });
 
         var reopened = new CaptureSettings(store);
@@ -803,6 +807,8 @@ public sealed class CaptureSettingsTests
         Assert.Equal(9, tools.Strokes.Arrow.Width);
         Assert.Equal(initial.Strokes.Ellipse, tools.Strokes.Ellipse);
         Assert.True(tools.Labels.Thought.Bold);
+        Assert.Equal(CalloutPointerStyle.Dashed, tools.Labels.Oval.Pointer);
+        Assert.Null(tools.Labels.Rectangle.Pointer);
         Assert.Equal(initial.Labels.Plain, tools.Labels.Plain);
 
         reopened.ResetToDefaults();
