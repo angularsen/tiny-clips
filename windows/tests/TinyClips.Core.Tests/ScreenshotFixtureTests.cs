@@ -62,6 +62,81 @@ public sealed class ScreenshotFixtureTests
     }
 
     [Fact]
+    public void SharedCalloutTipFixturesMatchWindowsImplementation()
+    {
+        var file = Path.Combine(AppContext.BaseDirectory, "ScreenshotFixtures", "callout", "tips.json");
+        Assert.True(File.Exists(file), $"Missing screenshot fixture {file}.");
+        using var document = JsonDocument.Parse(File.ReadAllText(file));
+        var root = document.RootElement;
+        static PointD[] Points(JsonElement items) => items.EnumerateArray().Select(ReadPoint).ToArray();
+
+        var rectangles = root.GetProperty("rectangles").EnumerateArray().ToArray();
+        Assert.NotEmpty(rectangles);
+        foreach (var item in rectangles)
+        {
+            var label = item.GetProperty("description").GetString()!;
+            var tips = Points(item.GetProperty("tips"));
+            var path = Assert.Single(CalloutGeometry.Contours(ReadRect(item.GetProperty("body")), tips,
+                item.GetProperty("cornerRadius").GetDouble(), item.GetProperty("pointerWidth").GetDouble(), CalloutShape.Rectangle));
+            var ends = new[] { path.Start }.Concat(path.Segments.Select(s => s.End)).ToArray();
+            var wedgeTips = Enumerable.Range(0, path.Segments.Count).Where(i => tips.Contains(path.Segments[i].End)).ToArray();
+            var expected = item.GetProperty("expected").EnumerateArray().ToArray();
+            Assert.Equal(expected.Length, wedgeTips.Length);
+            foreach (var (index, wedge) in wedgeTips.Zip(expected))
+            {
+                AssertPoint(wedge.GetProperty("first"), ends[index], $"{label} wedge {index} first");
+                AssertPoint(wedge.GetProperty("tip"), path.Segments[index].End, $"{label} wedge {index} tip");
+                AssertPoint(wedge.GetProperty("second"), path.Segments[index + 1].End, $"{label} wedge {index} second");
+            }
+        }
+
+        foreach (var item in root.GetProperty("ovals").EnumerateArray())
+        {
+            var label = item.GetProperty("description").GetString()!;
+            var tips = Points(item.GetProperty("tips"));
+            var path = CalloutGeometry.Contours(ReadRect(item.GetProperty("body")), tips, 0,
+                item.GetProperty("pointerWidth").GetDouble(), CalloutShape.Oval)[0];
+            var order = path.Segments.Select(s => Array.IndexOf(tips, s.End)).Where(i => i >= 0).ToList();
+            var expected = item.GetProperty("expected").EnumerateArray().Select(e => e.GetInt32()).ToArray();
+            // The contour is closed: compare the cycle from the first expected tip.
+            if (expected.Length > 0 && order.IndexOf(expected[0]) is var at and > 0)
+            {
+                order = [.. order.Skip(at), .. order.Take(at)];
+            }
+            Assert.True(expected.SequenceEqual(order), $"{label}: expected [{string.Join(", ", expected)}] but was [{string.Join(", ", order)}].");
+        }
+
+        foreach (var item in root.GetProperty("thoughtDots").EnumerateArray())
+        {
+            var label = item.GetProperty("description").GetString()!;
+            var dots = CalloutGeometry.Contours(ReadRect(item.GetProperty("body")), [ReadPoint(item.GetProperty("tip"))], 0,
+                    item.GetProperty("pointerWidth").GetDouble(), CalloutShape.Thought)
+                .Skip(1).Select(p => p.Segments[0].Arc!.Value).ToArray();
+            var expected = item.GetProperty("expected").EnumerateArray().ToArray();
+            Assert.Equal(expected.Length, dots.Length);
+            foreach (var (dot, want) in dots.Zip(expected))
+            {
+                AssertPoint(want.GetProperty("center"), dot.Center, $"{label} dot center");
+                Assert.InRange(Math.Abs(dot.RadiusX - want.GetProperty("radius").GetDouble()), 0, Tolerance);
+            }
+        }
+
+        foreach (var item in root.GetProperty("boundaries").EnumerateArray())
+        {
+            var shape = item.GetProperty("shape").GetString() switch
+            {
+                "rectangle" => CalloutShape.Rectangle,
+                "oval" => CalloutShape.Oval,
+                _ => CalloutShape.Thought,
+            };
+            AssertPoint(item.GetProperty("expected"),
+                CalloutConnectorGeometry.BoundaryPoint(ReadRect(item.GetProperty("body")), item.GetProperty("cornerRadius").GetDouble(),
+                    shape, ReadPoint(item.GetProperty("toward"))),
+                item.GetProperty("description").GetString()!);
+        }
+    }
+
+    [Fact]
     public void CalloutAttachmentRejectsNonFiniteGeometry()
     {
         Assert.Null(CalloutGeometry.Attachment(new RectD(0, 0, 100, 100), new PointD(double.NaN, 0), 5, 10));

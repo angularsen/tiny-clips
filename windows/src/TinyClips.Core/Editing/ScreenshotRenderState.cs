@@ -304,6 +304,8 @@ public class ScreenshotAnnotation
     /// <summary>Width of the callout pointer base in source-image pixels.</summary>
     public double PointerWidth { get; set; } = 24;
     public bool HasExplicitCalloutPointerWidth { get; set; }
+    /// <summary>How every arrow of a callout is drawn: the classic wedge or a connector line.</summary>
+    public CalloutPointerStyle CalloutPointer { get; set; } = CalloutPointerStyle.Wedge;
     public double CalloutMinimumHeight { get; set; }
     public CalloutShape CalloutShape { get; set; } = CalloutShape.Rectangle;
     public CalloutInkInsets CalloutInk { get; set; }
@@ -334,7 +336,8 @@ public class ScreenshotAnnotation
         FontSize, FontFamily, Bold, Italic, Underline, Strikethrough, TextBoxStyle, Rotation,
         StartCap, EndCap, LineJoin, StrokeAlignment, OutlineColor, OutlineWidth,
         Tool == EditTool.Pointer ? Pointer : null, PointerWidth, CalloutMinimumHeight, CalloutShape, CalloutInk,
-        IsCalloutAutoWidth, UsesCalloutSoftWrap, HasExplicitCalloutPointerWidth)
+        IsCalloutAutoWidth, UsesCalloutSoftWrap, HasExplicitCalloutPointerWidth,
+        Tool == EditTool.Callout ? CalloutPointer : null)
     {
         Gradient = Gradient,
         StrokeGradient = StrokeGradient,
@@ -385,6 +388,7 @@ public class ScreenshotAnnotation
         CornerRadius = snapshot.CornerRadius;
         PointerWidth = snapshot.PointerWidth;
         HasExplicitCalloutPointerWidth = snapshot.HasExplicitCalloutPointerWidth;
+        CalloutPointer = snapshot.CalloutPointer ?? CalloutPointerStyle.Wedge;
         CalloutMinimumHeight = snapshot.CalloutMinimumHeight;
         CalloutShape = snapshot.CalloutShape;
         CalloutInk = snapshot.CalloutInk;
@@ -429,7 +433,8 @@ public sealed record AnnotationSnapshot(
     CalloutInkInsets CalloutInk = default,
     bool IsCalloutAutoWidth = false,
     bool UsesCalloutSoftWrap = false,
-    bool HasExplicitCalloutPointerWidth = false)
+    bool HasExplicitCalloutPointerWidth = false,
+    CalloutPointerStyle? CalloutPointer = null)
 {
     public StrokeGradient? Gradient { get; init; }
     public AnnotationGradient? StrokeGradient { get; init; }

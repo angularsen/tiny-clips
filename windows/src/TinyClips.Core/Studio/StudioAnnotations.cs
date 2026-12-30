@@ -895,7 +895,8 @@ public static class StudioAnnotationGeometry
         placed.Shape == StudioCalloutShape.Rectangle && !resolved.HasEffect
             ? []
             : TinyClips.Core.Editing.CalloutGeometry.Contours(
-                ToRect(placed.Box), ToPoint(resolved.Anchor), resolved.Radius, GetCalloutPointerWidth(resolved.Font), ToEditingShape(placed.Shape));
+                ToRect(placed.Box), new[] { ToPoint(resolved.Anchor) }, resolved.Radius, GetCalloutPointerWidth(resolved.Font), ToEditingShape(placed.Shape),
+                classicThoughtDots: true);
 
     private static TinyClips.Core.Editing.CalloutShape ToEditingShape(StudioCalloutShape shape) => shape switch
     {
