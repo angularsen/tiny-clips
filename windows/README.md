@@ -198,7 +198,9 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   filled; checkmarks and X marks are strokes only.
   `editor.annotate` accepts the same kinds as `type`, with `cornerRadius`, `starPoints`,
   `starInnerRatio`, and `polygonSides`; a `screenshotEditorDefaultTool` of `shape` opens the last kind.
-  In **Text** (`T`), click the image or choose **Add text at center**. Type above the live preview:
+  In **Text** (`T`), click the image or choose **Add text at center**. You can instead press and
+  drag: a callout's arrow points where you pressed while you drag the bubble into place, and plain
+  text moves with the pointer. The text box opens on release with the placeholder selected. Type above the live preview:
   `Enter` starts a line; `Ctrl+Enter` applies. **Callout** offers **None** (ordinary text),
   **Rectangle**, **Oval**, and **Thought bubble**. The inspector and dialog have the same shape
   and style choices. **Solid** uses the current annotation color; **Outline** uses it around a
@@ -214,9 +216,21 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   Changes made together in the dialog are one undo step. Editing a selection doesn’t change
   the next label’s defaults; right-click the canvas to return to those defaults.
   Drag a bubble’s body to move it, a corner to change its width, the rotation grip to turn it,
-  or the tip to aim its tail or thought dots.
+  or the tip to aim its tail or thought dots. A selected callout also shows a move grip in its
+  middle, which moves only the bubble while every tip stays put, and a **+** grip on its bottom
+  edge: click it to add an arrow pointing away from the others, or drag it to place the new arrow.
+  Drop a tip on the bin in the middle of the bubble to remove that arrow. Overlapping arrows merge
+  into one shape with one outline. **Pointer** sets how every arrow of a rectangle or oval
+  callout is drawn: **Wedge** (the classic tail, and the default), **Arrow**, **Tapered arrow**,
+  **Line** (ends in a dot), **Dashed arrow**, or **Dotted line**. Lines are part of the bubble:
+  filled and outlined with it. **Pointer details** mixes a custom one: whether the line is part of
+  the bubble or drawn in its outline color, solid, dashed or dotted, an arrowhead or dot at either
+  end, line width, taper, bend, and end size. Thought bubbles keep their dots. Like the pointer
+  size, the pointer chosen with nothing selected is the next callout's, and is saved with **Styles**.
   With canvas focus, `Ctrl+Tab` selects the next text or callout, and `Enter` edits it. Arrow keys
-  move a selected callout, `Shift+Left/Right` changes its width, and `Alt` plus arrows moves its tip.
+  move a selected callout, `Shift+Left/Right` changes its width, and `Alt` plus arrows moves its
+  selected tip. `Alt+PageUp` / `Alt+PageDown` selects another arrow, `Alt+Insert` or `+` adds one, and
+  `Delete` removes the selected arrow (or the callout, when no arrow is selected).
   Use `Ctrl+Z` to undo or `Ctrl+Y` / `Ctrl+Shift+Z` to redo edits and deletions.
   For `editor.annotate`, use `type: "text"` for ordinary text or `type: "callout"` with an optional
   `calloutShape` of `rectangle` (default), `oval`, or `thought`. Bounds and tip use source-image
