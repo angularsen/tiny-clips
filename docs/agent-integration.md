@@ -362,7 +362,7 @@ To highlight a detail on either platform, add a `magnify` annotation. Its square
 
 Annotation selection and right-click deselection are interactive-editor-only; agents specify annotation styles directly.
 
-The screenshot editor puts callouts under **Text**. For automation, use `type: "text"` for no callout and `type: "callout"` for a bubble. Give a callout nonblank `text`, body `bounds`, and exactly one tip in `points`, in source-image pixels. `bounds.height` is a minimum; wrapped text can grow the body. The resulting body, outline, and pointer must fit inside the image or the command returns `invalid_params`.
+The screenshot editor puts callouts under **Text**. For automation, use `type: "text"` for no callout and `type: "callout"` for a bubble. Give a callout nonblank `text`, body `bounds`, and one to 16 tips in `points`, one per arrow, in source-image pixels. `bounds.height` is a minimum; wrapped text can grow the body. The resulting body, outline, and pointer must fit inside the image or the command returns `invalid_params`.
 
 Optional `calloutShape` selects `rectangle` (default), `oval`, or `thought`. The rectangle and oval start as a solid red fill (`#E5342E`) with white text and no visible outline, and have a pointed tail. A thought bubble is a white cloud with a trail of dots, dark text (`#202124`), and a 3 px red outline (`#E5342E`). Explicit `fillColor`, `textColor`, outline `color`, and `lineWidth` override these defaults. `pointerWidth`, `cornerRadius` (rectangle only), and `padding` are image pixels from 0 to 500, defaulting to 24, 6, and 8. `lineWidth` accepts 0–200 and `fontSize` accepts 1–1000 (default 28). An agent callout keeps the width you give it and wraps its text inside; only callouts made in the editor size themselves to their text. For example:
 
@@ -380,6 +380,8 @@ Optional `calloutShape` selects `rectangle` (default), `oval`, or `thought`. The
 ```
 
 On macOS and Windows, **Replace Image** is available only in the screenshot editor. A person must review the whole image before copying or saving because existing masks may no longer cover sensitive content. Agent Control cannot replace the image, confirm the review, or export the open draft. `editor.annotate` reads the saved file, not the draft.
+
+Rectangle and oval callouts accept `calloutPointer`, which sets how every arrow is drawn. Give a preset name: `wedge` (the pointed tail, default), `arrow`, `tapered`, `line` (ends in a dot), `dashed`, or `dotted`. Or give an object with an optional `preset` and the details to change: `line` (`solid`, `dashed`, `dotted`), `tipEnd` and `bubbleEnd` (`none`, `arrow`, `dot`), `width` (0–40 image pixels; 0 follows the font size), `taper` (0–1), `bend` (−0.6 to 0.6), `endSize` (0.5–3), and `partOfBubble` (default `true`: the line is filled and outlined with the bubble; `false` draws it in the outline color). Details without a preset start from a plain line. Thought bubbles reject `calloutPointer`. 
 
 Studio annotation Copy/Paste is also UI-only. It transfers one annotation through the system clipboard between clips or editor windows; Agent Control does not read or write that clipboard. Existing direct annotation editing commands are unchanged.
 

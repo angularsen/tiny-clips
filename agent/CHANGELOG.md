@@ -46,6 +46,7 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 - `screenshot.style.list`, `screenshot.style.get`, `screenshot.style.save` and `screenshot.style.delete` manage saved screenshot styles from a palette of canvas and mark colors. `delete` needs the `delete` scope and in-app approval.
 - `studio.project.edit` accepts `canvas.markDefaults`, the colors new Studio annotations start with, including `line`, `pointer` (`fill`, `fillOpacity`) and the `calloutShape` of new callouts. Studio styles carry the click highlight `style` in their `clicks` section.
 - Stable Agent releases publish Tiny Clips to the official MCP Registry as `io.github.jamesmontemagno/tinyclips`. The listing installs the local macOS and Windows MCP server from NuGet; existing Agent Control and pairing requirements still apply.
+- `editor.annotate` callouts can have up to 16 arrows on macOS and Windows: give `points` one tip per arrow. Rectangle and oval callouts accept `calloutPointer`, a preset (`wedge`, `arrow`, `tapered`, `line`, `dashed`, `dotted`) or an object of details. Agent callouts still have no outline unless `lineWidth` is given.
 
 ## 0.6.0 - 2026-12-17
 
