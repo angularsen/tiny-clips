@@ -24,6 +24,7 @@ public sealed partial class TextEntryDialog : ContentDialog
     private readonly bool _isEdit;
     private CalloutShape? _shape;
     private double _pointerWidth;
+    private CalloutPointerStyle _pointer = CalloutPointerStyle.Wedge;
     private bool _hasExplicitPointerWidth;
     private readonly double? _placedFontSize;
     private Color _key;
@@ -48,12 +49,13 @@ public sealed partial class TextEntryDialog : ContentDialog
         bool strikethrough,
         TextBoxStyle textBoxStyle,
         bool isEdit, CalloutShape? shape, double pointerWidth, bool hasExplicitPointerWidth, Color key, int imageWidth,
-        double? fixedWidth = null, double minimumHeight = 0)
+        double? fixedWidth = null, double minimumHeight = 0, bool selectAllText = false, CalloutPointerStyle? pointer = null)
     {
         _isEdit = isEdit;
         _shape = shape;
         _placedFontSize = isEdit && shape.HasValue ? fontSize : null;
         _hasExplicitPointerWidth = hasExplicitPointerWidth;
+        _pointer = pointer ?? CalloutPointerStyle.Wedge;
         _pointerWidth = hasExplicitPointerWidth || _placedFontSize.HasValue ? pointerWidth : CalloutAppearance.InitialPointerWidth(fontSize);
         _key = key;
         _imageWidth = imageWidth;
@@ -89,7 +91,18 @@ public sealed partial class TextEntryDialog : ContentDialog
         IsPrimaryButtonEnabled = CanConfirm;
         UpdatePreview();
 
-        Opened += (_, _) => { IsKeyboardConfirmed = false; EntryBox.Focus(FocusState.Programmatic); };
+        Opened += (_, _) =>
+        {
+            IsKeyboardConfirmed = false;
+            // Focus once the dialog has finished opening; focusing inside Opened itself can lose
+            // to the editor canvas that still has the pointer.
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                EntryBox.Focus(FocusState.Keyboard);
+                if (selectAllText) EntryBox.SelectAll();
+                else EntryBox.Select(EntryBox.Text.Length, 0);
+            });
+        };
     }
 
     public string ResultText => EntryBox.Text;
@@ -114,7 +127,8 @@ public sealed partial class TextEntryDialog : ContentDialog
     private bool CanConfirm => double.IsFinite(SizeBox.Value) &&
         ((_isEdit && !_shape.HasValue) || !string.IsNullOrWhiteSpace(EntryBox.Text));
     internal AnnotationText Result => new(ResultText, ResultFont, ResultSize, ResultColor,
-        ResultBold, ResultItalic, ResultUnderline, ResultStrikethrough, ResultTextBoxStyle, _shape, _pointerWidth, _hasExplicitPointerWidth);
+        ResultBold, ResultItalic, ResultUnderline, ResultStrikethrough, ResultTextBoxStyle, _shape, _pointerWidth, _hasExplicitPointerWidth,
+        _shape is CalloutShape.Rectangle or CalloutShape.Oval ? _pointer : null);
 
     private void OnDialogKeyDown(object sender, KeyRoutedEventArgs e)
     {
@@ -206,7 +220,10 @@ public sealed partial class TextEntryDialog : ContentDialog
             _dialogLabels = labels.With(_shape, new(_key,
                 _textBoxStyle.Overrides.HasFlag(TextStyleOverrides.Foreground) ? ResultColor : null,
                 _textBoxStyle, ResultFont, PreviewFontSize, ResultBold, ResultItalic, ResultUnderline,
-                ResultStrikethrough, _hasExplicitPointerWidth ? _pointerWidth : null));
+                ResultStrikethrough, _hasExplicitPointerWidth ? _pointerWidth : null)
+            {
+                Pointer = _shape is CalloutShape.Rectangle or CalloutShape.Oval && _pointer != CalloutPointerStyle.Wedge ? _pointer : null,
+            });
             var next = labels.For(shape);
             _initializing = true;
             _key = next.Accent;
@@ -218,6 +235,7 @@ public sealed partial class TextEntryDialog : ContentDialog
             StrikeToggle.IsChecked = next.Strikethrough;
             _hasExplicitPointerWidth = next.PointerWidth.HasValue;
             _pointerWidth = next.PointerWidth ?? CalloutAppearance.InitialPointerWidth(next.Size);
+            _pointer = next.Pointer ?? CalloutPointerStyle.Wedge;
             _textBoxStyle = next.Box;
             ResultColor = next.Color;
             _initializing = false;
@@ -380,10 +398,18 @@ public sealed partial class TextEntryDialog : ContentDialog
             PreviewText.TextAlignment = TextAlignment.Center;
             PreviewText.TextWrapping = metrics.UsesSoftWrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
             var tip = new PointD(body.Center.X, body.Bottom + (_pointerWidth > 0 ? CalloutAppearance.InitialTailLength(_placedFontSize ?? PreviewFontSize) : 0));
+            // Draw the pointer the callout will get: a wedge, or a line with its ends.
+            var pointer = shape is CalloutShape.Rectangle or CalloutShape.Oval ? _pointer : CalloutPointerStyle.Wedge;
+            var drawing = CalloutConnectorGeometry.Drawing(body, new[] { tip }, _textBoxStyle, _pointerWidth, shape, pointer, PreviewFontSize);
+            var reach = drawing.Body.SelectMany(c => c.Segments.Select(x => x.End).Prepend(c.Start))
+                .Concat(drawing.Ink.SelectMany(i => i)).Select(p => p.Y).DefaultIfEmpty(tip.Y).Max();
             PreviewContent.Width = body.Right + half;
-            PreviewContent.Height = tip.Y + half;
+            PreviewContent.Height = Math.Max(body.Bottom, reach) + half;
             PreviewContour.Visibility = Visibility.Visible;
-            PreviewContour.Data = CalloutXamlGeometry.Create(body, tip, _textBoxStyle, _pointerWidth, shape);
+            PreviewContour.Data = CalloutXamlGeometry.Body(drawing);
+            PreviewInk.Visibility = drawing.Ink.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            PreviewInk.Data = drawing.Ink.Count > 0 ? CalloutXamlGeometry.Ink(drawing) : null;
+            PreviewInk.Fill = new SolidColorBrush(CalloutPointerStyle.InkColor(_textBoxStyle));
             PreviewContour.Fill = new SolidColorBrush(_textBoxStyle.BackgroundColor);
             PreviewContour.Stroke = new SolidColorBrush(_textBoxStyle.BorderColor);
             PreviewContour.StrokeThickness = _textBoxStyle.BorderWidth;
@@ -400,6 +426,7 @@ public sealed partial class TextEntryDialog : ContentDialog
         PreviewText.ClearValue(TextBlock.TextAlignmentProperty);
         PreviewText.TextWrapping = TextWrapping.NoWrap;
         PreviewContour.Visibility = Visibility.Collapsed;
+        PreviewInk.Visibility = Visibility.Collapsed;
         PreviewBox.HorizontalAlignment = HorizontalAlignment.Center;
         PreviewBox.VerticalAlignment = VerticalAlignment.Center;
         PreviewBox.Margin = new Thickness(0);

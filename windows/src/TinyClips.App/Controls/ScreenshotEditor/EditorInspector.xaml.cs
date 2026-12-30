@@ -51,11 +51,10 @@ public sealed partial class EditorInspector : UserControl
     private void OnTextActionClick(object sender, RoutedEventArgs e) =>
         TextActionRequested?.Invoke(this, EventArgs.Empty);
 
-    private void ShowTextShape(CalloutShape? shape, double pointerWidth, bool isSelected)
+    private void ShowTextShape(CalloutShape? shape, double pointerWidth, CalloutPointerStyle pointer, bool isSelected)
     {
-        CalloutPointerWidthSlider.Visibility = shape.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        _shownShape = shape;
         CalloutPointerWidthSlider.Value = pointerWidth;
-        AutomaticPointerCheck.Visibility = !isSelected && shape.HasValue ? Visibility.Visible : Visibility.Collapsed;
         AutomaticPointerCheck.IsChecked = !_controller.CalloutPointerWidthOverride.HasValue;
         TextDefaultsPanel.Visibility = isSelected ? Visibility.Collapsed : Visibility.Visible;
         if (!isSelected)
@@ -68,6 +67,7 @@ public sealed partial class EditorInspector : UserControl
             TextAccentPicker.Color = text.Accent;
             AutomaticTextCheck.IsChecked = !text.Foreground.HasValue;
         }
+        ShowCalloutPointer(pointer);
         TextActionButton.Content = isSelected ? "Edit text…" : "Add text at center";
     }
 
@@ -730,7 +730,7 @@ public sealed partial class EditorInspector : UserControl
         }
         if (isText)
         {
-            ShowTextShape(ann.TextShape, ann.PointerWidth, isSelected: true);
+            ShowTextShape(ann.TextShape, ann.PointerWidth, ann.CalloutPointer, isSelected: true);
             FontSizeSlider.Value = ann.FontSize;
             SelectFontInCombo(ann.FontFamily);
             SyncTextBoxStyle(ann.TextBoxStyle);
@@ -892,7 +892,7 @@ public sealed partial class EditorInspector : UserControl
 
     private void ShowTextDefaults()
     {
-        ShowTextShape(_controller.TextShapeDefault, _controller.CalloutPointerWidthDefault, isSelected: false);
+        ShowTextShape(_controller.TextShapeDefault, _controller.CalloutPointerWidthDefault, _controller.CalloutPointerDefault, isSelected: false);
         FontSizeSlider.Value = _controller.TextFontSize;
         SelectFontInCombo(_controller.TextFontFamily);
         SyncTextBoxStyle(_controller.TextBoxStyleDefault);

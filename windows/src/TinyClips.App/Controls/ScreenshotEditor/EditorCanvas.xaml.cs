@@ -86,6 +86,9 @@ public sealed partial class EditorCanvas : UserControl
         // Arrows and lines hold their body and outline in one container, so the outline can
         // move behind the body for an outside stroke.
         public Canvas? Group;
+        // Callout connector pointers, filled with the bubble's outline color over the body.
+        public ShapesPath? PointerInk;
+        public SolidColorBrush? PointerInkBrush;
     }
 
     private EditorController _controller = null!;
@@ -109,6 +112,28 @@ public sealed partial class EditorCanvas : UserControl
     private TextBoxStyle _resizeOriginalTextBoxStyle;
     private Annotation? _endpointAnnotation;
     private bool _movingStartEndpoint;
+    // Callout arrows: the tip being dragged (with _endpointAnnotation), whether that drag created
+    // it, and whether the pointer is over the delete drop zone in the middle of the body.
+    private int _calloutTipIndex = -1;
+    private bool _calloutTipIsNew;
+    // How far (in DIPs) the pointer has strayed from the + grip; a short drag counts as a click.
+    private Point _calloutAddPressPoint;
+    private double _calloutAddDragDistance;
+    private const double CalloutAddClickDistance = 50;
+    private bool _overCalloutDropZone;
+    // Dragging the body handle moves the body only; the tips stay put.
+    private Annotation? _calloutBodyAnnotation;
+    // A new callout being dragged out with the Text tool: the press sets the tip, the release
+    // sets the body. A press that barely moves places it automatically, as a click always did.
+    private bool _calloutDrafting;
+    private bool _calloutDraftDragged;
+    private Point _calloutDraftStart;
+    private const double CalloutDraftDragDistance = 8;
+    // A clicked or dragged arrow stays selected (Delete removes it, Alt+arrows nudge it) until
+    // the next press elsewhere, a selection or tool change, or deletion.
+    private Annotation? _selectedTipAnnotation;
+    private int _selectedTipIndex = -1;
+    private readonly List<Ellipse> _calloutTipHandles = new();
     private Annotation? _bendAnnotation;
     private Annotation? _rotatingAnnotation;
     private bool _spacePressed;
@@ -196,6 +221,7 @@ public sealed partial class EditorCanvas : UserControl
         _controller.AnnotationVisualInvalidated += OnControllerAnnotationVisualInvalidated;
         _controller.SelectionChanged += (_, ann) =>
         {
+            if (!ReferenceEquals(ann, _selectedTipAnnotation)) ClearSelectedCalloutTip(reposition: false);
             PositionMarquee(ann);
             UpdateCanvasAccessibleName(ann);
             if (ann?.Tool == EditTool.Magnify) OverlayCanvas.Focus(FocusState.Programmatic);
@@ -295,12 +321,20 @@ public sealed partial class EditorCanvas : UserControl
                     ? "Crop: full image selected. Press Enter to remove the crop."
                     : "Crop: full image. Use Alt+Left or Alt+Up to start trimming.";
         }
-        if (ann is { Tool: EditTool.Callout } && ann.Points.Count == 1)
+        if (ann is { Tool: EditTool.Callout })
         {
             var shape = ann.CalloutShape == CalloutShape.Thought ? "Thought bubble" : $"{ann.CalloutShape} callout";
-            var tip = RotatableAnnotationGeometry.Rotate(new(ann.Points[0].X, ann.Points[0].Y),
-                EditorController.ToRectD(ann.Bounds).Center, ann.Rotation);
-            name = $"{shape}: {ann.Text}. Body {ann.Bounds.X:0}, {ann.Bounds.Y:0}, width {ann.Bounds.Width:0}. Tip {tip.X:0}, {tip.Y:0}.";
+            var tips = Enumerable.Range(0, ann.Points.Count).Select(i => EditorController.CalloutTipWorld(ann, i))
+                .Select(t => $"{t.X:0}, {t.Y:0}").ToArray();
+            var tipText = tips.Length switch
+            {
+                0 => "No arrows.",
+                1 => $"Tip {tips[0]}.",
+                _ => $"{tips.Length} arrows, tips {string.Join("; ", tips)}.",
+            };
+            if (ReferenceEquals(ann, _selectedTipAnnotation) && _selectedTipIndex >= 0 && _selectedTipIndex < tips.Length)
+                tipText += $" Arrow {_selectedTipIndex + 1} of {tips.Length} selected, tip {tips[_selectedTipIndex]}.";
+            name = $"{shape}: {ann.Text}. Body {ann.Bounds.X:0}, {ann.Bounds.Y:0}, width {ann.Bounds.Width:0}. {tipText}";
         }
         if (ann is { Tool: EditTool.Magnify })
         {
@@ -340,6 +374,16 @@ public sealed partial class EditorCanvas : UserControl
     public void CancelActiveInteraction()
     {
         if (IsDraggingCrop) SetCropSelection(_cropDragOriginal);
+        if (_calloutTipIsNew && _endpointAnnotation is { } created && _calloutTipIndex >= 0
+            && _calloutTipIndex < created.Points.Count)
+        {
+            // An arrow that never left the body was never really added.
+            if (!EditorController.CalloutTipIsVisible(created, _calloutTipIndex))
+            {
+                _controller.RemoveCalloutTip(created, _calloutTipIndex);
+                ClearSelectedCalloutTip(reposition: false);
+            }
+        }
         _controller.CancelActiveAnnotation();
         FinishPointerInteraction();
     }
@@ -367,10 +411,22 @@ public sealed partial class EditorCanvas : UserControl
         var resized = _resizingAnnotation;
         _resizingAnnotation = null;
         _resizeHandle = null;
+        var calloutEdited = _endpointAnnotation is { Tool: EditTool.Callout } ? _endpointAnnotation : _calloutBodyAnnotation;
         _endpointAnnotation = null;
+        _calloutTipIndex = -1;
+        _calloutTipIsNew = false;
+        _overCalloutDropZone = false;
+        _calloutBodyAnnotation = null;
+        _calloutDrafting = false;
+        _calloutDraftDragged = false;
         _bendAnnotation = null;
         _rotatingAnnotation = null;
         _controller.EndAnnotationEdit();
+        if (calloutEdited is not null && ReferenceEquals(calloutEdited, _controller.SelectedAnnotation))
+        {
+            // Hide the drop zone and bring back the body handle.
+            PositionMarquee(calloutEdited);
+        }
 
         var moved = _movingAnnotation;
         _movingAnnotation = null;
@@ -413,6 +469,7 @@ public sealed partial class EditorCanvas : UserControl
 
     private void OnControllerToolChanged(object? sender, EditTool tool)
     {
+        ClearSelectedCalloutTip(reposition: false);
         FinishPointerInteraction();
         ClearCropSelection();
         // Leave room for margin drags and keep the corner grips clear of the zoom toolbar at Fit.
@@ -452,6 +509,8 @@ public sealed partial class EditorCanvas : UserControl
             EditTool.Crop => "Drag an edge or corner to trim, or draw a selection from the image or margin.",
             EditTool.Select => "Click an annotation to select it; drag inside to move, drag a handle to resize, or drag the grip above it to rotate. Del removes it.",
             EditTool.Background => "Use the Background panel to add padding, a background, and a frame.",
+            EditTool.Text when _controller.TextShapeDefault.HasValue =>
+                "Click to add a callout, or drag from what it points at to where the bubble goes.",
             EditTool.Text => "Click to add text, or select existing text to change its callout.",
             EditTool.Counter => "Click to add a badge. Drag the selected badge to move it, or click elsewhere for the next number.",
             EditTool.Emoji => "Click to place an emoji. Drag it or its handles to adjust it; click elsewhere to place another.",
@@ -1026,11 +1085,14 @@ public sealed partial class EditorCanvas : UserControl
                     TextAlignment = TextAlignment.Center, IsTextScaleFactorEnabled = false };
                 var group = new Canvas { IsHitTestVisible = false };
                 group.RenderTransform = new RotateTransform();
+                var inkBrush = new SolidColorBrush();
+                var ink = new ShapesPath { Fill = inkBrush };
                 group.Children.Add(path);
+                group.Children.Add(ink);
                 group.Children.Add(text);
                 AnnotationLayer.Children.Add(group);
                 return new AnnotationVisual { Primary = path, Secondary = text, Group = group,
-                    FillBrush = fill, StrokeBrush = stroke, TextBrush = textBrush };
+                    FillBrush = fill, StrokeBrush = stroke, TextBrush = textBrush, PointerInk = ink, PointerInkBrush = inkBrush };
             }
             case EditTool.Counter:
             {
@@ -1693,11 +1755,14 @@ public sealed partial class EditorCanvas : UserControl
     private static void PositionCallout(Annotation ann, AnnotationVisual visual, double scale, double offX, double offY)
     {
         var b = ann.Bounds;
-        var tip = ann.Points.Count == 1 ? ann.Points[0] : new Vector2((float)b.X, (float)b.Y);
+        var tips = ann.Points.Select(p => new PointD(p.X, p.Y)).ToArray();
         var body = EditorController.ToRectD(b);
         var path = (ShapesPath)visual.Primary;
-        path.Data = CalloutXamlGeometry.Create(body, new(tip.X, tip.Y), ann.TextBoxStyle,
-            ann.PointerWidth, ann.CalloutShape, scale, offX, offY);
+        var drawing = CalloutConnectorGeometry.Drawing(body, tips, ann.TextBoxStyle, ann.PointerWidth,
+            ann.CalloutShape, ann.CalloutPointer, ann.FontSize);
+        path.Data = CalloutXamlGeometry.Body(drawing, scale, offX, offY);
+        visual.PointerInk!.Data = CalloutXamlGeometry.Ink(drawing, scale, offX, offY);
+        visual.PointerInkBrush!.Color = CalloutPointerStyle.InkColor(ann.TextBoxStyle);
         path.StrokeThickness = ann.TextBoxStyle.BorderWidth * scale;
         visual.FillBrush!.Color = ann.TextBoxStyle.BackgroundColor;
         visual.StrokeBrush!.Color = ann.TextBoxStyle.BorderColor;
@@ -1807,13 +1872,7 @@ public sealed partial class EditorCanvas : UserControl
         if (EditorController.RotationFrame(ann) is { } frame)
         {
             PositionRotatedMarquee(frame.Bounds, frame.Rotation, scale, offX, offY);
-            if (ann.Tool == EditTool.Callout && ann.Points.Count == 1)
-            {
-                var tip = RotatableAnnotationGeometry.Rotate(new PointD(ann.Points[0].X, ann.Points[0].Y),
-                    new RectD(b.X, b.Y, b.Width, b.Height).Center, ann.Rotation);
-                PositionHandle(EndEndpointHandle, ToCanvas(new Point(tip.X, tip.Y), scale, offX, offY));
-                EndEndpointHandle.Visibility = Visibility.Visible;
-            }
+            if (ann.Tool == EditTool.Callout) PositionCalloutAdorners(ann, scale, offX, offY);
             return;
         }
 
@@ -1831,12 +1890,7 @@ public sealed partial class EditorCanvas : UserControl
         TopRightResizeHandle.Visibility = Visibility.Visible;
         BottomLeftResizeHandle.Visibility = Visibility.Visible;
         BottomRightResizeHandle.Visibility = Visibility.Visible;
-        if (ann.Tool == EditTool.Callout && ann.Points.Count == 1)
-        {
-            var tip = ann.Points[0];
-            PositionHandle(EndEndpointHandle, ToCanvas(new Point(tip.X, tip.Y), scale, offX, offY));
-            EndEndpointHandle.Visibility = Visibility.Visible;
-        }
+        if (ann.Tool == EditTool.Callout) PositionCalloutAdorners(ann, scale, offX, offY);
     }
 
     private Point LensHandle(Rect bounds) => new(
@@ -1855,6 +1909,7 @@ public sealed partial class EditorCanvas : UserControl
         ArrowBendHandle.Visibility = Visibility.Collapsed;
         RotationHandle.Visibility = Visibility.Collapsed;
         RotationHandleStem.Visibility = Visibility.Collapsed;
+        HideCalloutAdorners();
     }
 
     /// <summary>Rotates the dashed marquee (and the square corner grips) so they hug a rotated sticker.</summary>
@@ -2023,6 +2078,216 @@ public sealed partial class EditorCanvas : UserControl
         return true;
     }
 
+    // -- Callout arrows -------------------------------------------------------------------------
+
+    private bool TryBeginCalloutEdit(Point p, Point pixel, Annotation callout)
+    {
+        if (CalloutTipHandleAt(p, callout) is { } tipIndex)
+        {
+            SelectCalloutTip(callout, tipIndex);
+            _endpointAnnotation = callout;
+            _calloutTipIndex = tipIndex;
+            _controller.BeginAnnotationEdit();
+            PositionMarquee(callout);
+            return true;
+        }
+        ClearSelectedCalloutTip();
+
+        var (scale, offX, offY) = HostLayout();
+        var add = CalloutAddArrowPoint(callout);
+        var addCanvas = ToCanvas(new Point(add.X, add.Y), scale, offX, offY);
+        if (Distance(p, addCanvas) <= 11)
+        {
+            _controller.BeginAnnotationEdit();
+            var index = _controller.AddCalloutTip(callout, new Point(add.X, add.Y));
+            if (index < 0)
+            {
+                _controller.EndAnnotationEdit();
+                return false;
+            }
+            SelectCalloutTip(callout, index);
+            _endpointAnnotation = callout;
+            _calloutTipIndex = index;
+            _calloutTipIsNew = true;
+            _calloutAddPressPoint = p;
+            _calloutAddDragDistance = 0;
+            PositionMarquee(callout);
+            return true;
+        }
+
+        var center = EditorController.ToRectD(callout.Bounds).Center;
+        var centerCanvas = ToCanvas(new Point(center.X, center.Y), scale, offX, offY);
+        if (Distance(p, centerCanvas) <= 12)
+        {
+            _calloutBodyAnnotation = callout;
+            _moveOffset = new Point(pixel.X - center.X, pixel.Y - center.Y);
+            _controller.BeginAnnotationEdit();
+            return true;
+        }
+        return false;
+    }
+
+    private int? CalloutTipHandleAt(Point p, Annotation callout)
+    {
+        var (scale, offX, offY) = HostLayout();
+        int? best = null;
+        var bestDistance = 10.0;
+        for (var i = callout.Points.Count - 1; i >= 0; i--)
+        {
+            var tip = EditorController.CalloutTipWorld(callout, i);
+            var distance = Distance(p, ToCanvas(new Point(tip.X, tip.Y), scale, offX, offY));
+            if (distance <= bestDistance)
+            {
+                best = i;
+                bestDistance = distance;
+            }
+        }
+        return best;
+    }
+
+    /// <summary>The one "add arrow" grip, in image pixels: the middle of the bottom edge, well
+    /// away from the rotation grip above the top edge.</summary>
+    private static PointD CalloutAddArrowPoint(Annotation callout)
+    {
+        var body = EditorController.ToRectD(callout.Bounds);
+        return RotatableAnnotationGeometry.Rotate(new PointD(body.Center.X, body.Bottom), body.Center, callout.Rotation);
+    }
+
+    private static double Distance(Point a, Point b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
+
+    private bool IsOverCalloutDropZone(Point p, Annotation callout)
+    {
+        var (scale, offX, offY) = HostLayout();
+        var center = EditorController.ToRectD(callout.Bounds).Center;
+        return Distance(p, ToCanvas(new Point(center.X, center.Y), scale, offX, offY)) <= 24;
+    }
+
+    private void UpdateCalloutDropZoneHighlight()
+    {
+        if (CalloutArrowDropZone.Visibility != Visibility.Visible) return;
+        var size = _overCalloutDropZone ? 48 : 40;
+        var center = new Point(Canvas.GetLeft(CalloutArrowDropZone) + CalloutArrowDropZone.Width / 2,
+            Canvas.GetTop(CalloutArrowDropZone) + CalloutArrowDropZone.Height / 2);
+        CalloutArrowDropZone.Width = size;
+        CalloutArrowDropZone.Height = size;
+        CalloutArrowDropZoneDisc.StrokeDashArray = _overCalloutDropZone ? null : new DoubleCollection { 3, 2 };
+        PositionHandle(CalloutArrowDropZone, center);
+    }
+
+    /// <summary>The keyboard's + grip: adds a ready-made arrow pointing away from the others
+    /// and selects it, as one undo step.</summary>
+    private void AddDefaultCalloutArrow(Annotation callout)
+    {
+        var add = CalloutAddArrowPoint(callout);
+        _controller.BeginAnnotationEdit();
+        var index = _controller.AddCalloutTip(callout, new Point(add.X, add.Y));
+        if (index >= 0 && !_controller.PlaceDefaultCalloutTip(callout, index))
+        {
+            _controller.RemoveCalloutTip(callout, index);
+            index = -1;
+        }
+        _controller.EndAnnotationEdit();
+        if (index >= 0) SelectCalloutTip(callout, index);
+        PositionMarquee(callout);
+        UpdateCanvasAccessibleName(callout);
+    }
+
+    private void SelectCalloutTip(Annotation callout, int index)
+    {
+        _selectedTipAnnotation = callout;
+        _selectedTipIndex = index;
+    }
+
+    private void ClearSelectedCalloutTip(bool reposition = true)
+    {
+        if (_selectedTipAnnotation is null) return;
+        var previous = _selectedTipAnnotation;
+        _selectedTipAnnotation = null;
+        _selectedTipIndex = -1;
+        if (reposition && ReferenceEquals(previous, _controller.SelectedAnnotation)) PositionMarquee(previous);
+    }
+
+    /// <summary>Delete or Backspace removes the selected arrow, if any, instead of the callout.</summary>
+    internal bool TryDeleteSelectedCalloutArrow()
+    {
+        if (_selectedTipAnnotation is not { } callout || !ReferenceEquals(callout, _controller.SelectedAnnotation)
+            || _selectedTipIndex < 0 || _selectedTipIndex >= callout.Points.Count)
+        {
+            return false;
+        }
+        var index = _selectedTipIndex;
+        CancelActiveInteraction();
+        ClearSelectedCalloutTip(reposition: false);
+        _controller.RemoveCalloutTip(callout, index);
+        PositionMarquee(callout);
+        UpdateCanvasAccessibleName(callout);
+        return true;
+    }
+
+    private void PositionCalloutAdorners(Annotation ann, double scale, double offX, double offY)
+    {
+        if (_selectedTipAnnotation is not null
+            && (!ReferenceEquals(_selectedTipAnnotation, ann) || _selectedTipIndex >= ann.Points.Count))
+        {
+            // Undo, redo or a re-layout can leave a stale arrow selection behind.
+            _selectedTipAnnotation = null;
+            _selectedTipIndex = -1;
+        }
+
+        while (_calloutTipHandles.Count < ann.Points.Count)
+        {
+            var handle = new Ellipse
+            {
+                IsHitTestVisible = false,
+                Fill = EndEndpointHandle.Fill,
+                Stroke = EndEndpointHandle.Stroke,
+                Visibility = Visibility.Collapsed,
+            };
+            Canvas.SetZIndex(handle, 10001);
+            OverlayCanvas.Children.Add(handle);
+            _calloutTipHandles.Add(handle);
+        }
+
+        var bodyCenter = EditorController.ToRectD(ann.Bounds).Center;
+        var centerCanvas = ToCanvas(new Point(bodyCenter.X, bodyCenter.Y), scale, offX, offY);
+        var draggingTip = ReferenceEquals(_endpointAnnotation, ann) && _calloutTipIndex >= 0;
+        for (var i = 0; i < ann.Points.Count; i++)
+        {
+            var handle = _calloutTipHandles[i];
+            var selected = ReferenceEquals(_selectedTipAnnotation, ann) && _selectedTipIndex == i;
+            // A selected arrow's grip is hollow and larger, like the start grip of a line.
+            handle.Width = handle.Height = selected ? 16 : 12;
+            handle.StrokeThickness = selected ? 3 : 2;
+            handle.Fill = selected ? StartEndpointHandle.Fill : EndEndpointHandle.Fill;
+            var tip = EditorController.CalloutTipWorld(ann, i);
+            PositionHandle(handle, ToCanvas(new Point(tip.X, tip.Y), scale, offX, offY));
+            handle.Visibility = Visibility.Visible;
+        }
+
+        if (draggingTip)
+        {
+            CalloutArrowDropZone.Visibility = Visibility.Visible;
+            PositionHandle(CalloutArrowDropZone, centerCanvas);
+            UpdateCalloutDropZoneHighlight();
+        }
+        else
+        {
+            PositionHandle(CalloutMoveHandle, centerCanvas);
+            CalloutMoveHandle.Visibility = Visibility.Visible;
+            var add = CalloutAddArrowPoint(ann);
+            PositionHandle(CalloutAddArrowHandle, ToCanvas(new Point(add.X, add.Y), scale, offX, offY));
+            CalloutAddArrowHandle.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void HideCalloutAdorners()
+    {
+        foreach (var handle in _calloutTipHandles) handle.Visibility = Visibility.Collapsed;
+        CalloutMoveHandle.Visibility = Visibility.Collapsed;
+        CalloutAddArrowHandle.Visibility = Visibility.Collapsed;
+        CalloutArrowDropZone.Visibility = Visibility.Collapsed;
+    }
+
     private static Point ToCanvas(Point pixel, double scale, double offX, double offY) =>
         new(pixel.X * scale + offX, pixel.Y * scale + offY);
 
@@ -2168,23 +2433,13 @@ public sealed partial class EditorCanvas : UserControl
     {
         // Outside an applied crop nothing is drawn, so no handle or body there responds.
         var outsideCrop = _controller.ClipsToAppliedCrop && !IsInsideScreenshot(pixel);
+        if (!outsideCrop && _controller.SelectedAnnotation is { Tool: EditTool.Callout } callout && TryBeginCalloutEdit(p, pixel, callout))
+        {
+            return true;
+        }
+        ClearSelectedCalloutTip();
         if (!outsideCrop && _controller.SelectedAnnotation is { } selected)
         {
-            if (selected.Tool == EditTool.Callout && selected.Points.Count == 1)
-            {
-                var (scale, offX, offY) = HostLayout();
-                var b = selected.Bounds;
-                var tip = RotatableAnnotationGeometry.Rotate(new PointD(selected.Points[0].X, selected.Points[0].Y),
-                    new RectD(b.X, b.Y, b.Width, b.Height).Center, selected.Rotation);
-                var location = ToCanvas(new Point(tip.X, tip.Y), scale, offX, offY);
-                if (Math.Abs(p.X - location.X) <= 10 && Math.Abs(p.Y - location.Y) <= 10)
-                {
-                    _endpointAnnotation = selected;
-                    _controller.BeginAnnotationEdit();
-                    return true;
-                }
-
-            }
             if (IsRotationHandleAt(p, selected))
             {
                 _rotatingAnnotation = selected;
@@ -2273,6 +2528,26 @@ public sealed partial class EditorCanvas : UserControl
             return true;
         }
         if (ann.Tool == EditTool.Text) return false;
+        // Alt+Insert, or + as on the Mac (VK_OEM_PLUS is the + key on most layouts, = on US ones).
+        if (ann.Tool == EditTool.Callout && (alt && key == Windows.System.VirtualKey.Insert
+            || !alt && (key == Windows.System.VirtualKey.Add || (int)key == 187)))
+        {
+            AddDefaultCalloutArrow(ann);
+            return true;
+        }
+        if (ann.Tool == EditTool.Callout && alt && key is Windows.System.VirtualKey.PageUp or Windows.System.VirtualKey.PageDown)
+        {
+            // Picks the arrow that Alt plus arrows moves and Delete removes.
+            if (ann.Points.Count == 0) return true;
+            var current = ReferenceEquals(ann, _selectedTipAnnotation) ? _selectedTipIndex : -1;
+            var step = key == Windows.System.VirtualKey.PageDown ? 1 : -1;
+            SelectCalloutTip(ann, current < 0
+                ? (step > 0 ? 0 : ann.Points.Count - 1)
+                : (current + step + ann.Points.Count) % ann.Points.Count);
+            PositionMarquee(ann);
+            UpdateCanvasAccessibleName(ann);
+            return true;
+        }
         var dx = key == Windows.System.VirtualKey.Left ? -1 : key == Windows.System.VirtualKey.Right ? 1 : 0;
         var dy = key == Windows.System.VirtualKey.Up ? -1 : key == Windows.System.VirtualKey.Down ? 1 : 0;
         if (dx == 0 && dy == 0) return false;
@@ -2284,10 +2559,11 @@ public sealed partial class EditorCanvas : UserControl
         }
         if (alt)
         {
-            var b = ann.Bounds;
-            var tip = RotatableAnnotationGeometry.Rotate(new PointD(ann.Points[0].X, ann.Points[0].Y),
-                new RectD(b.X, b.Y, b.Width, b.Height).Center, ann.Rotation);
-            _controller.MoveCalloutTip(ann, new Point(tip.X + dx, tip.Y + dy));
+            if (ann.Points.Count == 0) return true;
+            var index = ReferenceEquals(ann, _selectedTipAnnotation) && _selectedTipIndex < ann.Points.Count
+                ? _selectedTipIndex : 0;
+            var tip = EditorController.CalloutTipWorld(ann, index);
+            _controller.MoveCalloutTip(ann, index, new Point(tip.X + dx, tip.Y + dy));
         }
         else if (shift && dx != 0)
         {
@@ -2393,6 +2669,14 @@ public sealed partial class EditorCanvas : UserControl
 
         if (tool == EditTool.Text)
         {
+            if (_controller.BeginCalloutDraft(pixel) is not null)
+            {
+                _calloutDrafting = true;
+                _calloutDraftDragged = false;
+                _calloutDraftStart = p;
+                CaptureInteraction(e.Pointer);
+                return;
+            }
             BeginTextEntry(p);
             return;
         }
@@ -2472,6 +2756,25 @@ public sealed partial class EditorCanvas : UserControl
             return;
         }
 
+        if (_calloutDrafting)
+        {
+            if (!_calloutDraftDragged && Distance(p, _calloutDraftStart) >= CalloutDraftDragDistance)
+                _calloutDraftDragged = true;
+            if (_calloutDraftDragged)
+                _controller.UpdateCalloutDraft(_controller.CanvasToPixel(p, ImageHost.ActualWidth, ImageHost.ActualHeight),
+                    _controller.CanvasToPixel(_calloutDraftStart, ImageHost.ActualWidth, ImageHost.ActualHeight));
+            return;
+        }
+
+        if (_calloutBodyAnnotation is { } calloutBody)
+        {
+            var pixel = _controller.CanvasToPixel(p, ImageHost.ActualWidth, ImageHost.ActualHeight);
+            var center = EditorController.ToRectD(calloutBody.Bounds).Center;
+            _controller.MoveCalloutBodyBy(calloutBody,
+                pixel.X - _moveOffset.X - center.X, pixel.Y - _moveOffset.Y - center.Y);
+            return;
+        }
+
         if (_movingAnnotation is not null)
         {
             if (_resizingAnnotation is not null && _resizeHandle is { } handle)
@@ -2509,7 +2812,13 @@ public sealed partial class EditorCanvas : UserControl
         {
             var pixel = _controller.CanvasToPixel(p, ImageHost.ActualWidth, ImageHost.ActualHeight);
             if (_endpointAnnotation.Tool == EditTool.Callout)
-                _controller.MoveCalloutTip(_endpointAnnotation, pixel);
+            {
+                if (_calloutTipIsNew)
+                    _calloutAddDragDistance = Math.Max(_calloutAddDragDistance, Distance(p, _calloutAddPressPoint));
+                _controller.MoveCalloutTip(_endpointAnnotation, _calloutTipIndex, pixel);
+                _overCalloutDropZone = IsOverCalloutDropZone(p, _endpointAnnotation);
+                UpdateCalloutDropZoneHighlight();
+            }
             else
                 _controller.MoveAnnotationEndpoint(_endpointAnnotation, _movingStartEndpoint, pixel);
             return;
@@ -2526,6 +2835,32 @@ public sealed partial class EditorCanvas : UserControl
     private void OnPointerReleased(object sender, PointerRoutedEventArgs e)
     {
         if (_capturedPointer?.PointerId != e.Pointer.PointerId) return;
+        if (_calloutDrafting)
+        {
+            var dragged = _calloutDraftDragged;
+            var start = _controller.CanvasToPixel(_calloutDraftStart, ImageHost.ActualWidth, ImageHost.ActualHeight);
+            FinishPointerInteraction();
+            if (!dragged) _controller.PlaceCalloutDraftAutomatically(start);
+            FinishCalloutDraft();
+            return;
+        }
+        if (_endpointAnnotation is { Tool: EditTool.Callout } tipOwner && _calloutTipIndex >= 0
+            && _calloutTipIndex < tipOwner.Points.Count)
+        {
+            // Dropping on the bin deletes the arrow; a new arrow that never left the body is
+            // dropped too. Both happen inside the drag's undo group.
+            if (_calloutTipIsNew && _calloutAddDragDistance < CalloutAddClickDistance)
+            {
+                // Clicking + (or a short drag) adds a ready-made arrow instead.
+                _overCalloutDropZone = false;
+                _controller.PlaceDefaultCalloutTip(tipOwner, _calloutTipIndex);
+            }
+            if (_overCalloutDropZone || (_calloutTipIsNew && !EditorController.CalloutTipIsVisible(tipOwner, _calloutTipIndex)))
+            {
+                _controller.RemoveCalloutTip(tipOwner, _calloutTipIndex);
+                ClearSelectedCalloutTip(reposition: false);
+            }
+        }
         var wasDragging = _dragging;
         if (_panning) e.Handled = true;
         if (IsDraggingCrop)
@@ -2569,7 +2904,7 @@ public sealed partial class EditorCanvas : UserControl
         {
             // The second press may still have capture when WinUI recognizes the double tap.
             // Settle that move before the dialog takes focus; keep the text selected.
-            if (_movingAnnotation is not null) FinishPointerInteraction();
+            if (_movingAnnotation is not null || _calloutBodyAnnotation is not null) FinishPointerInteraction();
             if (tool == EditTool.Select) _controller.Select(textAnn);
             EditTextAnnotation(textAnn);
         }
@@ -2600,7 +2935,7 @@ public sealed partial class EditorCanvas : UserControl
             _controller.TextBoxStyleDefault,
             isEdit: false, shape: _controller.TextShapeDefault, pointerWidth: _controller.CalloutPointerWidthDefault,
             hasExplicitPointerWidth: _controller.CalloutPointerWidthOverride.HasValue,
-            key: _controller.TextDefault.Accent, imageWidth: bitmap.PixelWidth)
+            key: _controller.TextDefault.Accent, imageWidth: bitmap.PixelWidth, pointer: _controller.CalloutPointerDefault)
         {
             XamlRoot = XamlRoot,
             NewLabels = _controller.Labels,
@@ -2617,6 +2952,37 @@ public sealed partial class EditorCanvas : UserControl
         }
     }
 
+    /// <summary>Asks for the text of the dragged-out text or callout preview. Its placeholder text is
+    /// selected, so typing replaces it. Cancel discards the preview.</summary>
+    private async void FinishCalloutDraft()
+    {
+        if (_controller.Bitmap is not { } bitmap || _controller.ActiveAnnotation is not { Tool: EditTool.Callout or EditTool.Text } draft) return;
+        var dialog = new TextEntryDialog(
+            EditorFonts.Choices, draft.Text, draft.FontFamily, draft.FontSize, draft.Color,
+            draft.Bold, draft.Italic, draft.Underline, draft.Strikethrough, draft.TextBoxStyle,
+            isEdit: false, shape: draft.TextShape, pointerWidth: _controller.CalloutPointerWidthDefault,
+            hasExplicitPointerWidth: _controller.CalloutPointerWidthOverride.HasValue,
+            key: _controller.TextDefault.Accent, imageWidth: bitmap.PixelWidth, selectAllText: true,
+            pointer: draft.Tool == EditTool.Callout ? draft.CalloutPointer : _controller.CalloutPointerDefault)
+        {
+            XamlRoot = XamlRoot,
+            NewLabels = _controller.Labels,
+        };
+
+        while (true)
+        {
+            var result = await ShowTextEntryAsync(dialog);
+            if ((result != ContentDialogResult.Primary && !dialog.IsKeyboardConfirmed) || string.IsNullOrWhiteSpace(dialog.ResultText))
+            {
+                if (ReferenceEquals(_controller.ActiveAnnotation, draft)) _controller.CancelActiveAnnotation();
+                return;
+            }
+            if (!ReferenceEquals(_controller.ActiveAnnotation, draft)) return;
+            if (_controller.TryCommitCalloutDraft(dialog.Result, out var error)) return;
+            await ShowCalloutErrorAsync(error);
+        }
+    }
+
     private async void EditTextAnnotation(Annotation ann)
     {
         if (_controller.Bitmap is not { } bitmap) return;
@@ -2626,7 +2992,7 @@ public sealed partial class EditorCanvas : UserControl
             isEdit: true, shape: ann.TextShape, pointerWidth: ann.PointerWidth,
             hasExplicitPointerWidth: ann.HasExplicitCalloutPointerWidth, key: _controller.Labels.For(ann.TextShape).Accent, imageWidth: bitmap.PixelWidth,
             fixedWidth: ann.TextShape.HasValue && !ann.IsCalloutAutoWidth ? ann.Bounds.Width : null,
-            minimumHeight: ann.CalloutMinimumHeight)
+            minimumHeight: ann.CalloutMinimumHeight, pointer: ann.CalloutPointer)
         {
             XamlRoot = XamlRoot,
         };

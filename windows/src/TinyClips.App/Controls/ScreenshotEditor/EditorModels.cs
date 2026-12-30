@@ -34,7 +34,7 @@ internal sealed record BackgroundPreset(string Id, string Label, ExportBackgroun
 
 internal readonly record struct AnnotationText(string Text, string FontFamily, double FontSize, Color Color,
     bool Bold, bool Italic, bool Underline, bool Strikethrough, TextBoxStyle Style, CalloutShape? Shape,
-    double PointerWidth, bool HasExplicitPointerWidth)
+    double PointerWidth, bool HasExplicitPointerWidth, CalloutPointerStyle? Pointer = null)
 {
     public void ApplyTo(ScreenshotAnnotation annotation)
     {
@@ -49,6 +49,7 @@ internal readonly record struct AnnotationText(string Text, string FontFamily, d
         annotation.TextBoxStyle = Style;
         annotation.PointerWidth = PointerWidth;
         annotation.HasExplicitCalloutPointerWidth = HasExplicitPointerWidth;
+        if (Pointer is { } pointer) annotation.CalloutPointer = pointer;
     }
 }
 

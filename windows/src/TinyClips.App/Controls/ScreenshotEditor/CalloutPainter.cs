@@ -12,31 +12,22 @@ internal static class CalloutPainter
 {
     public static void Draw(CanvasDrawingSession ds, AnnotationSnapshot a)
     {
-        static Vector2 V(PointD p) => new((float)p.X, (float)p.Y);
         var b = new RectD(a.Bounds.X, a.Bounds.Y, a.Bounds.Width, a.Bounds.Height);
-        var tip = a.Points.Length == 1 ? new PointD(a.Points[0].X, a.Points[0].Y) : b.Center;
-        using var builder = new CanvasPathBuilder(ds);
-        builder.SetFilledRegionDetermination(CanvasFilledRegionDetermination.Winding);
-        foreach (var contour in CalloutGeometry.Contours(b, tip, a.TextBoxStyle.CornerRadius, a.PointerWidth, a.CalloutShape))
+        var tips = a.Points.Select(p => new PointD(p.X, p.Y)).ToArray();
+        var drawing = CalloutConnectorGeometry.Drawing(b, tips, a.TextBoxStyle, a.PointerWidth, a.CalloutShape,
+            a.CalloutPointer ?? CalloutPointerStyle.Wedge, a.FontSize);
+        using (var geometry = CalloutWin2DGeometry.Body(ds, drawing))
         {
-            builder.BeginFigure(V(contour.Start));
-            foreach (var segment in contour.Segments)
+            ds.FillGeometry(geometry, a.TextBoxStyle.BackgroundColor);
+            if (a.TextBoxStyle.BorderWidth > 0 && a.TextBoxStyle.BorderColor.A > 0)
             {
-                if (segment.Arc is { } arc)
-                    builder.AddArc(V(segment.End), (float)arc.RadiusX, (float)arc.RadiusY, 0,
-                        CanvasSweepDirection.Clockwise, CanvasArcSize.Small);
-                else if (segment.Control is { } control)
-                    builder.AddQuadraticBezier(V(control), V(segment.End));
-                else builder.AddLine(V(segment.End));
+                using var stroke = new CanvasStrokeStyle { LineJoin = CanvasLineJoin.Round };
+                ds.DrawGeometry(geometry, a.TextBoxStyle.BorderColor, (float)a.TextBoxStyle.BorderWidth, stroke);
             }
-            builder.EndFigure(CanvasFigureLoop.Closed);
         }
-        using var geometry = CanvasGeometry.CreatePath(builder);
-        ds.FillGeometry(geometry, a.TextBoxStyle.BackgroundColor);
-        if (a.TextBoxStyle.BorderWidth > 0 && a.TextBoxStyle.BorderColor.A > 0)
+        using (var ink = CalloutWin2DGeometry.Ink(ds, drawing))
         {
-            using var stroke = new CanvasStrokeStyle { LineJoin = CanvasLineJoin.Round };
-            ds.DrawGeometry(geometry, a.TextBoxStyle.BorderColor, (float)a.TextBoxStyle.BorderWidth, stroke);
+            if (ink is not null) ds.FillGeometry(ink, CalloutPointerStyle.InkColor(a.TextBoxStyle));
         }
 
         var area = a.CalloutInk.Apply(CalloutGeometry.TextArea(b, a.CalloutShape, a.TextBoxStyle));

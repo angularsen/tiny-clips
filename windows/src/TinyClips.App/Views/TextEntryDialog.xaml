@@ -22,6 +22,8 @@
                         <Grid x:Name="PreviewContent">
                             <Path x:Name="PreviewContour" StrokeLineJoin="Round" Visibility="Collapsed"
                                   AutomationProperties.AccessibilityView="Raw" />
+                            <Path x:Name="PreviewInk" Visibility="Collapsed"
+                                  AutomationProperties.AccessibilityView="Raw" />
                             <Border x:Name="PreviewBox">
                                 <TextBlock x:Name="PreviewText" TextWrapping="NoWrap" IsTextScaleFactorEnabled="False" />
                             </Border>

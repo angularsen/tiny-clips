@@ -374,6 +374,10 @@ internal sealed partial class EditorController : IDisposable
     public TextBoxStyle TextBoxStyleDefault => TextDefault.Box;
     public CalloutShape? TextShapeDefault { get; private set; }
     public double? CalloutPointerWidthOverride => TextDefault.PointerWidth;
+    /// <summary>Pointer style for new callouts, remembered per callout shape in the Text tool's
+    /// defaults (and so saved with Styles). Thought bubbles and plain text have no pointer style.</summary>
+    public CalloutPointerStyle CalloutPointerDefault => TextShapeDefault is CalloutShape.Rectangle or CalloutShape.Oval
+        ? TextDefault.Pointer ?? CalloutPointerStyle.Wedge : CalloutPointerStyle.Wedge;
     public double CalloutPointerWidthDefault => CalloutPointerWidthOverride ?? CalloutAppearance.InitialPointerWidth(TextFontSize);
     public Color TextColorDefault => TextDefault.Color;
     public RedactionLevel RedactionLevelDefault => _tools.Strength;
@@ -1146,7 +1150,12 @@ internal sealed partial class EditorController : IDisposable
         SetTextDefault(new(TextDefault.Accent,
             text.Style.Overrides.HasFlag(TextStyleOverrides.Foreground) ? text.Color : null,
             text.Style, text.FontFamily, text.FontSize, text.Bold, text.Italic, text.Underline, text.Strikethrough,
-            text.HasExplicitPointerWidth ? text.PointerWidth : null));
+            text.HasExplicitPointerWidth ? text.PointerWidth : null)
+        {
+            Pointer = text.Shape is CalloutShape.Rectangle or CalloutShape.Oval && text.Pointer is { } pointer
+                ? (pointer == CalloutPointerStyle.Wedge ? null : pointer.Normalized())
+                : TextDefault.Pointer,
+        });
     }
 
     public void SetTextDefault(LookText text)
@@ -1300,6 +1309,25 @@ internal sealed partial class EditorController : IDisposable
         var before = ann.CaptureSnapshot();
         ann.PointerWidth = Math.Clamp(width, 0, 120);
         ann.HasExplicitCalloutPointerWidth = true;
+        if (!TryReflowAfterStyleChange(ann, before)) return;
+        MarkDirty();
+        AnnotationVisualInvalidated?.Invoke(this, ann);
+    }
+
+    /// <summary>Sets the selected callout's pointer style (every arrow shares it), or the Text
+    /// tool's default for new rectangle and oval callouts, like the pointer width.</summary>
+    public void SetCalloutPointerStyle(CalloutPointerStyle style)
+    {
+        style = style.Normalized();
+        if (SelectedAnnotation is not { Tool: EditTool.Callout } ann)
+        {
+            if (SelectedAnnotation is null && Tool == EditTool.Text && TextShapeDefault is CalloutShape.Rectangle or CalloutShape.Oval)
+                SetTextDefault(TextDefault with { Pointer = style == CalloutPointerStyle.Wedge ? null : style });
+            return;
+        }
+        if (ann.CalloutShape == CalloutShape.Thought || ann.CalloutPointer == style) return;
+        var before = ann.CaptureSnapshot();
+        ann.CalloutPointer = style;
         if (!TryReflowAfterStyleChange(ann, before)) return;
         MarkDirty();
         AnnotationVisualInvalidated?.Invoke(this, ann);
@@ -2026,6 +2054,155 @@ internal sealed partial class EditorController : IDisposable
         return ann;
     }
 
+    /// <summary>Placeholder text shown while a callout is dragged out, before its text is typed.</summary>
+    public const string CalloutDraftText = "Text goes here...";
+
+    // Set when the draft was placed by a plain click, so the final text is laid out the same way.
+    private Point? _calloutDraftClickPoint;
+
+    // Where a plain text draft's top-left corner was when the drag began.
+    private Point _textDraftOrigin;
+
+    /// <summary>Starts an uncommitted text or callout preview (the <see cref="ActiveAnnotation"/>)
+    /// with the current text defaults and placeholder text: a callout with its tip at the press
+    /// point, plain text with its top-left corner there. Returns null when nothing fits.</summary>
+    public Annotation? BeginCalloutDraft(Point tipPixel)
+    {
+        if (_bitmap is null) return null;
+        CancelActiveAnnotation();
+        _calloutDraftClickPoint = null;
+        if (TextShapeDefault is not { } shape)
+        {
+            var text = new Annotation
+            {
+                Tool = EditTool.Text,
+                Bounds = new Rect(tipPixel.X, tipPixel.Y, 0, 0),
+                Thickness = StrokeThickness,
+            };
+            new AnnotationText(CalloutDraftText, TextFontFamily, TextFontSize, TextColorDefault, TextBold, TextItalic,
+                TextUnderline, TextStrikethrough, TextBoxStyleDefault, null, CalloutPointerWidthDefault,
+                CalloutPointerWidthOverride.HasValue).ApplyTo(text);
+            UpdateTextBounds(text);
+            _textDraftOrigin = tipPixel;
+            ActiveAnnotation = text;
+            AnnotationVisualInvalidated?.Invoke(this, text);
+            return text;
+        }
+        var ann = new Annotation
+        {
+            Tool = EditTool.Callout,
+            Bounds = new Rect(tipPixel.X, tipPixel.Y, 0, 0),
+            Thickness = StrokeThickness,
+            CalloutShape = shape,
+        };
+        new AnnotationText(CalloutDraftText, TextFontFamily, TextFontSize, TextColorDefault, TextBold, TextItalic,
+            TextUnderline, TextStrikethrough, TextBoxStyleDefault, shape, CalloutPointerWidthDefault,
+            CalloutPointerWidthOverride.HasValue).ApplyTo(ann);
+        ann.CalloutPointer = CalloutPointerDefault;
+        var tip = new PointD(tipPixel.X, tipPixel.Y);
+        if (!CalloutLayout.TryPlaceWithTip(ann, tip, tip, _bitmap.PixelWidth, _bitmap.PixelHeight,
+            CalloutTextMetrics.Measure, CalloutTextMetrics.NaturalWidth(ann), InteractiveCalloutFitBounds())) return null;
+        ActiveAnnotation = ann;
+        AnnotationVisualInvalidated?.Invoke(this, ann);
+        return ann;
+    }
+
+    /// <summary>Moves a callout draft's body to be centered on a point while the tip stays where
+    /// the drag began, or moves a text draft with the pointer.</summary>
+    public void UpdateCalloutDraft(Point bodyCenterPixel, Point startPixel)
+    {
+        if (_bitmap is null) return;
+        if (ActiveAnnotation is { Tool: EditTool.Text } text)
+        {
+            text.Bounds = new Rect(_textDraftOrigin.X + bodyCenterPixel.X - startPixel.X,
+                _textDraftOrigin.Y + bodyCenterPixel.Y - startPixel.Y, text.Bounds.Width, text.Bounds.Height);
+            AnnotationVisualInvalidated?.Invoke(this, text);
+            return;
+        }
+        if (ActiveAnnotation is not { Tool: EditTool.Callout } ann || ann.Points.Count != 1) return;
+        var tip = new PointD(ann.Points[0].X, ann.Points[0].Y);
+        if (CalloutLayout.TryPlaceWithTip(ann, new(bodyCenterPixel.X, bodyCenterPixel.Y), tip, _bitmap.PixelWidth,
+            _bitmap.PixelHeight, CalloutTextMetrics.Measure, CalloutTextMetrics.NaturalWidth(ann), InteractiveCalloutFitBounds()))
+            AnnotationVisualInvalidated?.Invoke(this, ann);
+    }
+
+    /// <summary>A click without a drag: place the draft the way a clicked callout always was,
+    /// centered on the click with an automatic tip.</summary>
+    public void PlaceCalloutDraftAutomatically(Point pixelPoint)
+    {
+        if (_bitmap is null || ActiveAnnotation is not { Tool: EditTool.Callout } ann) return;
+        _calloutDraftClickPoint = pixelPoint;
+        if (CalloutLayout.TryPlace(ann, new(pixelPoint.X, pixelPoint.Y), _bitmap.PixelWidth, _bitmap.PixelHeight,
+            CalloutTextMetrics.Measure, CalloutTextMetrics.NaturalWidth(ann)))
+            AnnotationVisualInvalidated?.Invoke(this, ann);
+    }
+
+    /// <summary>Applies the dialog's text and look to the draft, keeping its body center and tip,
+    /// and commits it as one undo step. Choosing plain text in the dialog adds plain text instead.</summary>
+    public bool TryCommitCalloutDraft(AnnotationText text, out string error)
+    {
+        error = CalloutFitError;
+        if (_bitmap is null) return false;
+        if (ActiveAnnotation is { Tool: EditTool.Text } draft)
+        {
+            // Plain text keeps the draft's top-left corner; a callout chosen in the dialog is
+            // centered where the draft was.
+            var at = text.Shape.HasValue
+                ? new Point(draft.Bounds.X + draft.Bounds.Width / 2, draft.Bounds.Y + draft.Bounds.Height / 2)
+                : new Point(draft.Bounds.X, draft.Bounds.Y);
+            if (!TryAddTextAnnotation(at, text, out error)) return false;
+            CancelActiveAnnotation();
+            return true;
+        }
+        if (ActiveAnnotation is not { Tool: EditTool.Callout } ann) return false;
+        var body = ToRectD(ann.Bounds);
+        if (text.Shape is not { } shape)
+        {
+            if (!TryAddTextAnnotation(new Point(body.Center.X, body.Center.Y), text, out error)) return false;
+            CancelActiveAnnotation();
+            return true;
+        }
+        var before = ann.CaptureSnapshot();
+        var tip = ann.Points.Count > 0 ? new PointD(ann.Points[0].X, ann.Points[0].Y) : body.Center;
+        var tipWasVisible = ann.Points.Count > 0 && CalloutTipIsVisible(ann, 0);
+        text.ApplyTo(ann);
+        ann.CalloutShape = shape;
+        bool placed;
+        if (_calloutDraftClickPoint is { } click)
+        {
+            placed = CalloutLayout.TryPlace(ann, new(click.X, click.Y), _bitmap.PixelWidth, _bitmap.PixelHeight,
+                CalloutTextMetrics.Measure, CalloutTextMetrics.NaturalWidth(ann));
+        }
+        else
+        {
+            bool PlaceAt(PointD center) => CalloutLayout.TryPlaceWithTip(ann, center, tip, _bitmap.PixelWidth,
+                _bitmap.PixelHeight, CalloutTextMetrics.Measure, CalloutTextMetrics.NaturalWidth(ann), InteractiveCalloutFitBounds());
+            placed = PlaceAt(body.Center);
+            if (placed && tipWasVisible && !CalloutTipIsVisible(ann, 0))
+            {
+                // Longer text grew the bubble over its tip: slide it away from the tip until the
+                // arrow shows again.
+                var dx = body.Center.X - tip.X;
+                var dy = body.Center.Y - tip.Y;
+                var length = Math.Max(Math.Sqrt(dx * dx + dy * dy), 0.0001);
+                var step = Math.Max(8, Math.Max(ann.Bounds.Width, ann.Bounds.Height) / 10);
+                for (var k = 1; k <= 20 && !CalloutTipIsVisible(ann, 0); k++)
+                    PlaceAt(new PointD(body.Center.X + dx / length * step * k, body.Center.Y + dy / length * step * k));
+            }
+        }
+        if (!placed)
+        {
+            ann.RestoreSnapshot(before);
+            AnnotationVisualInvalidated?.Invoke(this, ann);
+            return false;
+        }
+        UpdateTextDefaults(text);
+        ActiveAnnotation = null;
+        CommitManualAnnotation(ann);
+        error = string.Empty;
+        return true;
+    }
+
     public bool TryAddTextAnnotation(Point pixelPoint, AnnotationText text, out string error)
     {
         error = CalloutFitError;
@@ -2038,6 +2215,7 @@ internal sealed partial class EditorController : IDisposable
             CalloutShape = text.Shape ?? CalloutShape.Rectangle,
         };
         text.ApplyTo(ann);
+        if (ann.Tool == EditTool.Callout) ann.CalloutPointer = text.Pointer ?? CalloutPointerDefault;
         if (text.Shape.HasValue)
         {
             if (!CalloutLayout.TryPlace(ann, new(pixelPoint.X, pixelPoint.Y), _bitmap.PixelWidth, _bitmap.PixelHeight,
@@ -2101,22 +2279,165 @@ internal sealed partial class EditorController : IDisposable
             AnnotationVisualInvalidated?.Invoke(this, ann);
     }
 
-    public void MoveCalloutTip(Annotation ann, Point point)
+    /// <summary>Moves one pointer tip to an image-pixel point; the body stays where it is.</summary>
+    public void MoveCalloutTip(Annotation ann, int index, Point point)
     {
-        if (_bitmap is null || ann.Points.Count != 1) return;
+        if (_bitmap is null || ann.Tool != EditTool.Callout || index < 0 || index >= ann.Points.Count) return;
         var half = ann.TextBoxStyle.BorderWidth / 2;
         var limits = AnnotationPixelLimits(ann.Tool);
         var world = new PointD(Math.Clamp(point.X, limits.Left + half, Math.Max(limits.Left + half, limits.Right - half)),
             Math.Clamp(point.Y, limits.Top + half, Math.Max(limits.Top + half, limits.Bottom - half)));
         var local = RotatableAnnotationGeometry.Rotate(world, ToRectD(ann.Bounds).Center, -ann.Rotation);
-        var previous = ann.Points[0];
-        ann.Points[0] = new Vector2((float)local.X, (float)local.Y);
+        var previous = ann.Points[index];
+        ann.Points[index] = new Vector2((float)local.X, (float)local.Y);
         if (!CalloutFits(ann))
         {
-            ann.Points[0] = previous;
+            ann.Points[index] = previous;
             CalloutLayoutError?.Invoke(this, AllowsCanvasExpansion
                 ? "The callout outline would extend too far beyond the image."
                 : "The callout outline would extend beyond the image.");
+            return;
+        }
+        MarkDirty();
+        AnnotationVisualInvalidated?.Invoke(this, ann);
+    }
+
+    /// <summary>World (rotated, image-pixel) position of one callout tip.</summary>
+    public static PointD CalloutTipWorld(Annotation ann, int index)
+    {
+        var tip = ann.Points[index];
+        return RotatableAnnotationGeometry.Rotate(new PointD(tip.X, tip.Y), ToRectD(ann.Bounds).Center, ann.Rotation);
+    }
+
+    /// <summary>Adds a pointer tip at an image-pixel point (usually on the body edge, where it is
+    /// still hidden until dragged out). Returns its index, or -1 when it could not be added.</summary>
+    public int AddCalloutTip(Annotation ann, Point point)
+    {
+        if (_bitmap is null || ann.Tool != EditTool.Callout) return -1;
+        var local = RotatableAnnotationGeometry.Rotate(new PointD(point.X, point.Y), ToRectD(ann.Bounds).Center, -ann.Rotation);
+        ann.Points.Add(new Vector2((float)local.X, (float)local.Y));
+        if (!CalloutFits(ann))
+        {
+            ann.Points.RemoveAt(ann.Points.Count - 1);
+            return -1;
+        }
+        MarkDirty();
+        AnnotationVisualInvalidated?.Invoke(this, ann);
+        return ann.Points.Count - 1;
+    }
+
+    public void RemoveCalloutTip(Annotation ann, int index)
+    {
+        if (ann.Tool != EditTool.Callout || index < 0 || index >= ann.Points.Count) return;
+        ann.Points.RemoveAt(index);
+        MarkDirty();
+        AnnotationVisualInvalidated?.Invoke(this, ann);
+    }
+
+    /// <summary>Puts a tip where a clicked + grip should: out from the body in the direction
+    /// furthest from the other arrows (downward when there are none), as long as the other
+    /// visible arrows on average, or the default tail length. Returns false when nothing fits.</summary>
+    public bool PlaceDefaultCalloutTip(Annotation ann, int index)
+    {
+        if (_bitmap is null || ann.Tool != EditTool.Callout || index < 0 || index >= ann.Points.Count) return false;
+        var body = ToRectD(ann.Bounds);
+        var c = body.Center;
+        var rx = Math.Max(body.Width / 2, 0.0001);
+        var ry = Math.Max(body.Height / 2, 0.0001);
+        // Distance from the center to the outline along a unit direction (local, unrotated).
+        double Boundary(double dx, double dy) => ann.CalloutShape == CalloutShape.Rectangle
+            ? Math.Min(Math.Abs(dx) > 1e-9 ? rx / Math.Abs(dx) : double.MaxValue, Math.Abs(dy) > 1e-9 ? ry / Math.Abs(dy) : double.MaxValue)
+            : 1 / Math.Sqrt(dx * dx / (rx * rx) + dy * dy / (ry * ry));
+
+        var others = new List<(double Angle, double Length)>();
+        for (var i = 0; i < ann.Points.Count; i++)
+        {
+            if (i == index) continue;
+            var t = ann.Points[i];
+            var dx = t.X - c.X;
+            var dy = t.Y - c.Y;
+            var distance = Math.Sqrt(dx * dx + dy * dy);
+            if (distance < 1e-6) continue;
+            var length = CalloutTipIsVisible(ann, i) ? distance - Boundary(dx / distance, dy / distance) : double.NaN;
+            others.Add((Math.Atan2(dy, dx), length));
+        }
+        var lengths = others.Select(o => o.Length).Where(l => double.IsFinite(l) && l > 0).ToArray();
+        var preferred = Math.Max(24, lengths.Length > 0 ? lengths.Average() : CalloutAppearance.InitialTailLength(ann.FontSize));
+
+        // Sixteen directions, starting straight down and fanning out both ways, so ties favor down.
+        const int steps = 16;
+        var candidates = new List<double>();
+        for (var k = 0; k <= steps / 2; k++)
+        {
+            candidates.Add(Math.PI / 2 + k * Math.Tau / steps);
+            if (k > 0 && k < steps / 2) candidates.Add(Math.PI / 2 - k * Math.Tau / steps);
+        }
+        static double Gap(double a, double b)
+        {
+            var d = Math.Abs(a - b) % Math.Tau;
+            return d > Math.PI ? Math.Tau - d : d;
+        }
+        var ordered = candidates
+            .Select((angle, order) => (angle, order, score: others.Count == 0 ? 0 : others.Min(o => Gap(o.Angle, angle))))
+            .OrderByDescending(x => Math.Round(x.score, 6)).ThenBy(x => x.order)
+            .Select(x => x.angle)
+            .ToArray();
+
+        var previous = ann.Points[index];
+        foreach (var length in new[] { preferred, preferred / 2 })
+        {
+            foreach (var angle in ordered)
+            {
+                var (dy, dx) = Math.SinCos(angle);
+                var reach = Boundary(dx, dy) + length;
+                ann.Points[index] = new Vector2((float)(c.X + dx * reach), (float)(c.Y + dy * reach));
+                if (CalloutTipIsVisible(ann, index) && CalloutFits(ann))
+                {
+                    MarkDirty();
+                    AnnotationVisualInvalidated?.Invoke(this, ann);
+                    return true;
+                }
+            }
+        }
+        ann.Points[index] = previous;
+        return false;
+    }
+
+    /// <summary>True when the tip is outside the body, so it draws a pointer.</summary>
+    public static bool CalloutTipIsVisible(Annotation ann, int index)
+    {
+        var tip = ann.Points[index];
+        return CalloutGeometry.HasPointer(ToRectD(ann.Bounds), new PointD(tip.X, tip.Y),
+            ann.TextBoxStyle.CornerRadius, ann.PointerWidth, ann.CalloutShape);
+    }
+
+    /// <summary>Moves a callout body by an image-pixel offset while every tip keeps its place,
+    /// so pointers stretch or swing to follow the body.</summary>
+    public void MoveCalloutBodyBy(Annotation ann, double dx, double dy)
+    {
+        if (_bitmap is null || ann.Tool != EditTool.Callout) return;
+        var oldBody = ToRectD(ann.Bounds);
+        // Only the body has to stay inside the limits; the tips are not moving.
+        var visual = CalloutGeometry.VisualBounds(oldBody, Array.Empty<PointD>(), ann.TextBoxStyle.CornerRadius,
+            ann.PointerWidth, ann.Rotation, ann.TextBoxStyle.BorderWidth, ann.CalloutShape);
+        var limits = AnnotationPixelLimits(ann.Tool);
+        dx = Math.Clamp(dx, Math.Min(0, limits.Left - visual.Left), Math.Max(0, limits.Right - visual.Right));
+        dy = Math.Clamp(dy, Math.Min(0, limits.Top - visual.Top), Math.Max(0, limits.Bottom - visual.Bottom));
+        if (dx == 0 && dy == 0) return;
+        var newBody = oldBody with { X = oldBody.X + dx, Y = oldBody.Y + dy };
+        var before = ann.Points.ToArray();
+        for (var i = 0; i < ann.Points.Count; i++)
+        {
+            var rebased = CalloutGeometry.RebaseTip(new PointD(before[i].X, before[i].Y), oldBody, newBody, ann.Rotation);
+            ann.Points[i] = new Vector2((float)rebased.X, (float)rebased.Y);
+        }
+        var previousBounds = ann.Bounds;
+        ann.Bounds = new Rect(newBody.X, newBody.Y, newBody.Width, newBody.Height);
+        if (!CalloutFits(ann))
+        {
+            ann.Bounds = previousBounds;
+            ann.Points.Clear();
+            ann.Points.AddRange(before);
             return;
         }
         MarkDirty();
@@ -2140,8 +2461,8 @@ internal sealed partial class EditorController : IDisposable
             dy = Math.Clamp(dy, -center.Y, _bitmap.PixelHeight - center.Y);
             if (dx == 0 && dy == 0) return;
         }
-        else if (_bitmap is not null && (ann.Tool == EditTool.Callout ? ann.Points.Count == 1
-            : AllowsCanvasExpansion && ann.Tool.CanOverflowImage()))
+        else if (_bitmap is not null && (ann.Tool == EditTool.Callout
+            || AllowsCanvasExpansion && ann.Tool.CanOverflowImage()))
         {
             // Callouts always stay inside their limit; other vector annotations stay within the
             // area the canvas can grow into, so the export never cuts them off.
@@ -3825,14 +4146,14 @@ internal sealed partial class EditorController : IDisposable
 
     private static RectD CalloutVisualBounds(ScreenshotAnnotation ann)
     {
-        var tip = ann.Points[0];
-        return CalloutGeometry.VisualBounds(ToRectD(ann.Bounds), new PointD(tip.X, tip.Y),
-            ann.TextBoxStyle.CornerRadius, ann.PointerWidth, ann.Rotation, ann.TextBoxStyle.BorderWidth, ann.CalloutShape);
+        var tips = ann.Points.Select(p => new PointD(p.X, p.Y)).ToArray();
+        return CalloutConnectorGeometry.VisualBounds(ToRectD(ann.Bounds), tips, ann.TextBoxStyle,
+            ann.PointerWidth, ann.CalloutShape, ann.CalloutPointer, ann.FontSize, ann.Rotation);
     }
 
     private bool CalloutFits(ScreenshotAnnotation ann)
     {
-        if (_bitmap is null || ann.Points.Count != 1) return false;
+        if (_bitmap is null) return false;
         var visual = CalloutVisualBounds(ann);
         var limits = AnnotationPixelLimits(ann.Tool);
         const double tolerance = 0.001;
