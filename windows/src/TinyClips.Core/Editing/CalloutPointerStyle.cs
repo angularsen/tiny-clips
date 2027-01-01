@@ -62,7 +62,7 @@ public readonly record struct CalloutPointerStyle(
 
     public static readonly CalloutPointerStyle Wedge = new(CalloutPointerKind.Wedge, CalloutLineDash.Solid, CalloutLineEnd.None, CalloutLineEnd.None, 0, 0, 0, 1, false);
     public static readonly CalloutPointerStyle Arrow = Connector(CalloutLineDash.Solid, CalloutLineEnd.Arrow) with { HeadScale = 0.7 };
-    public static readonly CalloutPointerStyle Tapered = Connector(CalloutLineDash.Solid, CalloutLineEnd.Arrow) with { Taper = 0.6, HeadScale = 1.15 };
+    public static readonly CalloutPointerStyle Tapered = Connector(CalloutLineDash.Solid, CalloutLineEnd.Arrow) with { Taper = 0.6, HeadScale = 0.8 };
     public static readonly CalloutPointerStyle Line = Connector(CalloutLineDash.Solid, CalloutLineEnd.Dot) with { HeadScale = 0.8 };
     public static readonly CalloutPointerStyle Dashed = Connector(CalloutLineDash.Dashed, CalloutLineEnd.Arrow);
     public static readonly CalloutPointerStyle Dotted = Connector(CalloutLineDash.Dotted, CalloutLineEnd.Dot);
@@ -96,11 +96,21 @@ public readonly record struct CalloutPointerStyle(
     public bool IsConnector => Kind == CalloutPointerKind.Connector;
 
     /// <summary>The connector width before any explicit <see cref="Width"/>: a little heavier
-    /// than a text stroke, and three times that when the line is part of the bubble.</summary>
-    public static double AutoWidth(double fontSize, bool merged) =>
-        Math.Clamp(Math.Round(0.14 * fontSize, MidpointRounding.AwayFromZero), 2, 24) * (merged ? 3 : 1);
+    /// than a text stroke, and up to three times that when the line is part of the bubble.</summary>
+    public double AutoWidth(double fontSize) =>
+        Math.Clamp(Math.Round(0.14 * fontSize, MidpointRounding.AwayFromZero), 2, 24) * AutoWeight;
 
-    public double ResolvedWidth(double fontSize) => Width > 0 ? Width : AutoWidth(fontSize, Merged);
+    /// <summary>How many text strokes wide an automatic connector is. A solid line with an
+    /// arrowhead is the heaviest; without one, or broken into dashes or dots, the same width reads
+    /// heavier, so those are drawn thinner.</summary>
+    private double AutoWeight => !Merged ? 1 : Dash switch
+    {
+        CalloutLineDash.Dashed => 2,
+        CalloutLineDash.Dotted => 2.5,
+        _ => Start == CalloutLineEnd.Arrow || End == CalloutLineEnd.Arrow ? 3 : 2,
+    };
+
+    public double ResolvedWidth(double fontSize) => Width > 0 ? Width : AutoWidth(fontSize);
 
     /// <summary>Clamps every field into its supported range.</summary>
     public CalloutPointerStyle Normalized() => this with

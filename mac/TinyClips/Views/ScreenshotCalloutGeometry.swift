@@ -81,7 +81,7 @@ struct CalloutPointerStyle: Codable, Equatable {
     static let wedge = CalloutPointerStyle(kind: .wedge, dash: .solid, start: .none, end: .none,
                                            width: 0, taper: 0, bend: 0, headScale: 1, merged: false)
     static let arrow = connector(.solid, .arrow, headScale: 0.7)
-    static let tapered = connector(.solid, .arrow, taper: 0.6, headScale: 1.15)
+    static let tapered = connector(.solid, .arrow, taper: 0.6, headScale: 0.8)
     static let line = connector(.solid, .dot, headScale: 0.8)
     static let dashed = connector(.dashed, .arrow)
     static let dotted = connector(.dotted, .dot)
@@ -115,13 +115,25 @@ struct CalloutPointerStyle: Codable, Equatable {
     var isConnector: Bool { kind == .connector }
 
     /// The connector width before any explicit `width`: a little heavier than a text stroke, and
-    /// three times that when the line is part of the bubble. `fontPixels` is in image pixels.
-    static func autoWidth(fontPixels: CGFloat, merged: Bool) -> CGFloat {
-        min(24, max(2, (0.14 * fontPixels).rounded(.toNearestOrAwayFromZero))) * (merged ? 3 : 1)
+    /// up to three times that when the line is part of the bubble. `fontPixels` is in image pixels.
+    func autoWidth(fontPixels: CGFloat) -> CGFloat {
+        min(24, max(2, (0.14 * fontPixels).rounded(.toNearestOrAwayFromZero))) * autoWeight
+    }
+
+    /// How many text strokes wide an automatic connector is. A solid line with an arrowhead is the
+    /// heaviest; without one, or broken into dashes or dots, the same width reads heavier, so those
+    /// are drawn thinner.
+    private var autoWeight: CGFloat {
+        guard merged else { return 1 }
+        switch dash {
+        case .dashed: return 2
+        case .dotted: return 2.5
+        case .solid: return start == .arrow || end == .arrow ? 3 : 2
+        }
     }
 
     func resolvedWidth(fontPixels: CGFloat) -> CGFloat {
-        width > 0 ? width : Self.autoWidth(fontPixels: fontPixels, merged: merged)
+        width > 0 ? width : autoWidth(fontPixels: fontPixels)
     }
 
     /// Clamps every field into its supported range.
